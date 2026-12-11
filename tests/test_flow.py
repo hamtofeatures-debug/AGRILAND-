@@ -1,0 +1,139 @@
+import pytest
+from conftest import GOOD_SOIL, SQUARE, make_plot
+
+
+def test_plot_metrics_are_computed_by_the_server(alice):
+    r = alice.post('/api/plots', {'name': 'Liar', 'geometry': SQUARE, 'area_ha': 99999, 'perimeter_m': 1})
+    assert r.status_code == 200
+    assert 0.5 < r.get_json()['area_ha'] < 2.0
+
+
+@pytest.mark.parametrize('geom', [None, {'type': 'Point', 'coordinates': [0, 0]},
+                                  {'type': 'Polygon', 'coordinates': [[[0, 0], [1, 1], [0, 0]]]}])
+def test_bad_geometry_rejected(alice, geom):
+    assert alice.post('/api/plots', {'name': 'x', 'geometry': geom}).status_code == 400
+
+
+def test_soil_zero_values_are_kept(alice):
+    pid = make_plot(alice)
+    alice.post(f'/api/plots/{pid}/soil', {**GOOD_SOIL, 'nitrogen': 0, 'moisture': 0})
+    row = alice.get(f'/api/plots/{pid}/soil').get_json()['readings'][0]
+    assert row['nitrogen'] == 0 and row['moisture'] == 0
+
+
+def test_bad_soil_rejected(alice):
+    pid = make_plot(alice)
+    for bad in ({'ph': 15}, {'moisture': 250}, {'texture': 'rock'}, {'measurement_mode': 'Magic'}):
+        assert alice.post(f'/api/plots/{pid}/soil', {**GOOD_SOIL, **bad}).status_code == 400, bad
+
+
+def test_users_cannot_self_validate_readings(alice, admin):
+    pid = make_plot(alice)
+    r = alice.post(f'/api/plots/{pid}/soil', {**GOOD_SOIL, 'measurement_mode': 'Lab Analysis',
+                                              'quality_status': 'Validated', 'is_lab_verified': True})
+    assert r.get_json()['quality_status'] == 'Provisional'
+    rid = r.get_json()['reading_id']
+    assert alice.post(f'/api/soil-readings/{rid}/verify', {'decision': 'Approved'}).status_code == 403
+    assert admin.post(f'/api/soil-readings/{rid}/verify', {'decision': 'Approved'}).get_json()['quality_status'] == 'Validated'
+
+
+def test_direct_probe_needs_a_registered_device(alice):
+    pid = make_plot(alice)
+    probe = {**GOOD_SOIL, 'measurement_mode': 'Direct Probe', 'device_id': 'SCAN-0001'}
+    assert alice.post(f'/api/plots/{pid}/soil', probe).status_code == 400
+    alice.post('/api/devices', {'device_code': 'SCAN-0001'})
+    r = alice.post(f'/api/plots/{pid}/soil', probe)
+    assert r.status_code == 200
+    row = alice.get(f'/api/plots/{pid}/soil').get_json()['readings'][0]
+    assert row['device_id'] == 'SCAN-0001'
+
+
+def test_manual_reading_has_no_fake_device(alice):
+    pid = make_plot(alice)
+    alice.post(f'/api/plots/{pid}/soil', GOOD_SOIL)
+    row = alice.get(f'/api/plots/{pid}/soil').get_json()['readings'][0]
+    assert row['device_id'] is None and row['source'] == 'Manual'
+
+
+def test_demo_endpoint_is_gone(alice):
+    assert alice.post('/api/soilscan/simulate', {}).status_code in (404, 405)
+
+
+def test_assess_needs_enough_soil_data(alice):
+    pid = make_plot(alice)
+    r = alice.post(f'/api/plots/{pid}/assess', {'crop': 'Maize'})
+    assert r.status_code == 422 and r.get_json()['error'] == 'insufficient_data'
+    alice.post(f'/api/plots/{pid}/soil', {'ph': 6.0})
+    r = alice.post(f'/api/plots/{pid}/assess', {'crop': 'Maize'})
+    assert r.status_code == 422 and 'moisture' in r.get_json()['message']
+
+
+def test_rejected_readings_are_ignored(alice, admin):
+    pid = make_plot(alice)
+    rid = alice.post(f'/api/plots/{pid}/soil', GOOD_SOIL).get_json()['reading_id']
+    admin.post(f'/api/soil-readings/{rid}/verify', {'decision': 'Rejected'})
+    assert alice.post(f'/api/plots/{pid}/assess', {'crop': 'Maize'}).status_code == 422
+
+
+def test_full_assessment_flow(alice):
+    pid = make_plot(alice)
+    alice.post(f'/api/plots/{pid}/soil', GOOD_SOIL)
+    r = alice.post(f'/api/plots/{pid}/assess', {'crop': 'Maize'})
+    body = r.get_json()
+    assert r.status_code == 200 and body['suitability']['suitability_class'] in ('S1', 'S2', 'S3', 'N')
+    assert 'finance' not in body and body['next_step'] == 'enterprise'      # money comes later, in stage 8
+    assert body['suitability']['soil_quality_status'] == 'Provisional'
+    assert alice.post(f'/api/plots/{pid}/enterprise', {'enterprise_type': 'Crop Production'}).status_code == 200
+    inv = alice.post(f'/api/plots/{pid}/investment', {}).get_json()['investment']
+    assert 'Indicative' in inv['disclaimer'] and inv['currency'] == 'UGX'
+
+
+def test_assess_validates_crop_and_investment_validates_currency(alice):
+    pid = make_plot(alice)
+    alice.post(f'/api/plots/{pid}/soil', GOOD_SOIL)
+    assert alice.post(f'/api/plots/{pid}/assess', {'crop': 'Unobtainium'}).status_code == 400
+    alice.post(f'/api/plots/{pid}/assess', {'crop': 'Maize'})
+    assert alice.post(f'/api/plots/{pid}/investment', {'currency': 'USD'}).status_code == 400   # figures are UGX only
+    assert alice.post(f'/api/plots/{pid}/investment', {'currency': 'UGX'}).status_code == 200
+
+
+def test_enterprise_requires_assessment(alice):
+    pid = make_plot(alice)
+    assert alice.post(f'/api/plots/{pid}/enterprise', {}).status_code == 422
+
+
+def test_passport_pdf(alice):
+    pid = make_plot(alice, 'A very long parcel name ' * 6)
+    alice.post(f'/api/plots/{pid}/soil', GOOD_SOIL)
+    alice.post(f'/api/plots/{pid}/assess', {'crop': 'Maize', 'currency': 'UGX'})
+    r = alice.get(f'/api/plots/{pid}/passport.pdf')
+    assert r.status_code == 200 and r.data.startswith(b'%PDF')
+
+
+def test_sampling_and_climate_validation(alice):
+    pid = make_plot(alice)
+    assert alice.post(f'/api/plots/{pid}/sampling-points/plan', {'count': 5}).status_code == 200
+    assert alice.post(f'/api/plots/{pid}/sampling-points/plan', {'count': 500}).status_code == 400
+    assert alice.post(f'/api/plots/{pid}/climate', {'avg_annual_rainfall_mm': -5}).status_code == 400
+    assert alice.post(f'/api/plots/{pid}/climate', {'avg_annual_rainfall_mm': 1400, 'avg_temp_c': 24}).status_code == 200
+
+
+def test_timestamps_are_not_frozen_at_import(app):
+    import time
+    from app import db
+    from app.models.land import Plot
+    with app.app_context():
+        a = Plot(name='a', area_ha=1)
+        db.session.add(a)
+        db.session.commit()
+        time.sleep(0.05)
+        b = Plot(name='b', area_ha=1)
+        db.session.add(b)
+        db.session.commit()
+        assert b.created_at > a.created_at
+
+
+def test_plot_limit(app, alice):
+    app.config['MAX_PLOTS_PER_USER'] = 2
+    make_plot(alice); make_plot(alice)
+    assert alice.post('/api/plots', {'name': 'x', 'geometry': SQUARE}).status_code == 400

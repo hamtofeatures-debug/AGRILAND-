@@ -1,0 +1,640 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#0f4a22">
+    <title>{{ app_name }} · {{ app_tagline }}</title>
+    <link rel="manifest" href="{{ static_v('manifest.json') }}">
+    <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='img/logo.svg') }}">
+    <link rel="apple-touch-icon" href="{{ url_for('static', filename='icons/icon-192.png') }}">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link href="{{ static_v('vendor/bootstrap/bootstrap.min.css') }}" rel="stylesheet">
+    <link rel="stylesheet" href="{{ static_v('vendor/fontawesome/css/all.min.css') }}">
+    <link rel="stylesheet" href="{{ static_v('vendor/leaflet/leaflet.css') }}">
+    <link rel="stylesheet" href="{{ static_v('css/agriland.css') }}">
+    <link rel="stylesheet" href="{{ static_v('css/spora-overlay.css') }}">
+    <script type="application/json" id="agriland-config">{{ {'lat': default_lat, 'lng': default_lng, 'zoom': default_zoom, 'region': region_name}|tojson }}</script>
+</head>
+<body class="has-bottom-nav">
+
+<!-- Master-style login / register -->
+<div id="auth-screen" class="auth-screen-full">
+    <div class="auth-hero">
+        <img src="{{ url_for('static', filename='img/logo.svg') }}" alt="" class="logo-mark" style="height:72px">
+        <div class="name">AGRILAND</div>
+        <div class="tag">Map · Test · Assess · Invest</div>
+        <div class="mt-2 small" style="opacity:.9">Smart land assessment for productive farming</div>
+    </div>
+    <div class="card card-custom auth-card mx-3 mb-4">
+        <h4 class="mb-2 text-center" id="auth-heading">Sign in to AGRILAND</h4>
+        <p class="text-center small text-muted mb-4">Use your Google account to log in or create your account. There is no separate password to remember.</p>
+        <div id="google-btn-wrap" class="d-flex justify-content-center mb-3">
+            <div id="google-signin-btn"></div>
+        </div>
+        <p class="text-center small text-muted mb-0" id="google-hint"></p>
+        <p class="small text-danger mt-2 mb-0" id="auth-error" style="display:none;"></p>
+        <p class="text-center mt-3 mb-0 small text-muted"><em>Empowering farmers with better land decisions.</em></p>
+    </div>
+</div>
+
+<div id="app-shell" style="display:none;">
+
+<header class="app-bar">
+    <div class="app-bar-inner">
+        <a class="brand" href="#" data-view="home">
+            <img class="logo-mark" src="{{ url_for('static', filename='img/logo.svg') }}" alt="">
+            <span>AGRILAND</span>
+        </a>
+        <div class="app-actions">
+            <button type="button" class="icon-btn" id="btn-my-location" title="Locate" aria-label="Locate">
+                <i class="fa-solid fa-location-crosshairs"></i>
+            </button>
+        </div>
+    </div>
+</header>
+
+<main class="page page-narrow">
+
+    <section id="view-home" class="app-view">
+        <section class="welcome">
+            <div class="welcome-text">
+                <h2>Welcome</h2>
+                <p>Let's grow smarter together.</p>
+            </div>
+        </section>
+        <div class="card card-custom p-3 mb-3" id="home-stepper">
+            <div class="d-flex align-items-center mb-2">
+                <div class="fw-semibold flex-grow-1" id="wf-home-title">Your assessment</div>
+                <span class="small text-muted" id="wf-home-count"></span>
+            </div>
+            <div class="wf-strip" data-wf></div>
+            <button type="button" class="btn btn-custom-green w-100 mt-2" id="wf-home-next" data-view="map">
+                <i class="fa-solid fa-location-dot me-1"></i> Map your first parcel
+            </button>
+        </div>
+        <div class="tiles">
+            <a class="tile" href="#" data-view="map"><span class="tile-ic"><i class="fa-solid fa-location-dot"></i></span>Map &amp; plan</a>
+            <a class="tile" href="#" data-view="scanner"><span class="tile-ic"><i class="fa-solid fa-qrcode"></i></span>SoilScan</a>
+            <a class="tile" href="#" data-view="soil"><span class="tile-ic"><i class="fa-solid fa-flask-vial"></i></span>Soil</a>
+            <a class="tile" href="#" data-view="climate"><span class="tile-ic"><i class="fa-solid fa-cloud-sun-rain"></i></span>Climate</a>
+            <a class="tile" href="#" data-view="assess"><span class="tile-ic"><i class="fa-solid fa-chart-column"></i></span>Suitability</a>
+            <a class="tile" href="#" data-view="enterprise"><span class="tile-ic"><i class="fa-solid fa-tractor"></i></span>Enterprise</a>
+            <a class="tile" href="#" data-view="investment"><span class="tile-ic"><i class="fa-solid fa-coins"></i></span>Investment</a>
+            <a class="tile" href="#" data-view="reports"><span class="tile-ic"><i class="fa-solid fa-id-card"></i></span>Passport</a>
+            <a class="tile" href="#" id="tile-spora"><span class="tile-ic"><i class="fa-solid fa-sparkles"></i></span>SPORA AI</a>
+            <a class="tile" href="#" data-view="admin" id="tile-admin" style="display:none;"><span class="tile-ic"><i class="fa-solid fa-user-shield"></i></span>Admin</a>
+        </div>
+        <div class="stat-row">
+            <div class="stat"><b id="stat-parcels">0</b><span>Farms</span></div>
+            <div class="stat"><b id="stat-area">0.00</b><span>Hectares</span></div>
+            <div class="stat"><b id="stat-readings">0</b><span>Readings</span></div>
+        </div>
+        <div class="section-head">
+            <h5>My Farms</h5>
+            <a href="#" data-view="map">View All <i class="fa-solid fa-chevron-right small"></i></a>
+        </div>
+        <div id="farms-list">
+            <div class="card card-custom p-4 text-center">
+                <div class="text-muted mb-3">You have not mapped a farm yet.</div>
+                <a href="#" class="btn btn-custom-green" data-view="map"><i class="fa-solid fa-location-dot me-1"></i> Map your first parcel</a>
+            </div>
+        </div>
+    </section>
+
+    
+    <section id="view-scanner" class="app-view" style="display:none;">
+        <div class="section-head"><h5>My SoilScan devices</h5><span class="text-muted small">Register · key · status</span></div>
+
+        <div class="card card-custom p-3 mb-3" id="device-key-box" style="display:none;">
+            <div class="fw-semibold text-success mb-1"><i class="fa-solid fa-key me-1"></i> Device key (shown only once)</div>
+            <code id="device-key-value" class="d-block p-2 bg-light rounded mb-2" style="word-break:break-all;"></code>
+            <button type="button" class="btn btn-sm btn-outline-success mb-2" id="btn-copy-key">Copy key</button>
+            <div class="small text-muted">Put this key and the server address <code id="device-server-url"></code> in the SoilScan firmware (<code>DEVICE_KEY</code>, <code>SERVER_URL</code>) and set <code>DEVICE_SERIAL</code> to the device code. If you lose the key, use <em>New key</em> on the device.</div>
+        </div>
+
+        <div id="device-list" class="mb-3"><div class="text-muted small">Loading…</div></div>
+
+        <div class="card card-custom p-3 mb-3 text-center">
+            <div class="fw-semibold mb-2">Add a SoilScan</div>
+            <p class="small text-muted">Scan the QR / barcode on your SoilScan Mini, or type the serial printed on it. Camera and GPS need HTTPS or localhost on phones.</p>
+            <div id="qr-reader" class="qr-box mb-3"></div>
+            <button type="button" class="btn btn-outline-success w-100 mb-2" id="btn-start-scan">
+                <i class="fa-solid fa-camera me-1"></i> Open camera scanner
+            </button>
+            <div class="mb-2">
+                <input type="text" class="form-control" id="scan-device-code" placeholder="Serial, e.g. SOILSCAN-MINI-0042" maxlength="50">
+            </div>
+            <button type="button" class="btn btn-custom-green btn-app" id="btn-connect-code">
+                <i class="fa-solid fa-link me-1"></i> Register device
+            </button>
+            <div id="scan-status" class="small mt-2 text-muted"></div>
+        </div>
+        <div class="card card-custom p-3">
+            <div class="fw-semibold mb-1">Device used for typed readings</div>
+            <div id="connected-device-label" class="text-muted">No device linked</div>
+            <button type="button" class="btn btn-outline-success w-100 mt-2" data-view="soil">
+                Continue to soil test
+            </button>
+        </div>
+    </section>
+    <section id="view-map" class="app-view" style="display:none;">
+        <div class="wf-strip" data-wf></div>
+        <div class="section-head"><h5>Map parcel</h5><span class="text-muted small">{{ region_name }}</span></div>
+        <p class="text-muted small mb-2">
+            Tap the map to drop each corner, or walk the boundary and tap <strong>Add my GPS corner</strong>. Drag a corner to adjust it.
+        </p>
+        <div class="map-shell mb-2">
+            <div id="map" class="gm-map"></div>
+            <button type="button" id="btnLayer" class="btn btn-light btn-sm shadow-sm" style="position:absolute;top:12px;left:12px;z-index:900;border-radius:12px">
+                <i class="fa-solid fa-layer-group me-1"></i><span id="layerLabel">Street</span>
+            </button>
+            <button type="button" id="btnLocate" class="map-fab" style="top:12px" aria-label="Centre on my location"><i class="fa-solid fa-location-crosshairs"></i></button>
+            <button type="button" id="btnZoomIn" class="map-fab" style="top:64px" aria-label="Zoom in"><i class="fa-solid fa-plus"></i></button>
+            <button type="button" id="btnZoomOut" class="map-fab" style="top:116px" aria-label="Zoom out"><i class="fa-solid fa-minus"></i></button>
+        </div>
+        <div class="d-flex flex-wrap gap-2 mt-2">
+            <button type="button" id="btnFollow" class="btn btn-success flex-grow-1"><i class="fa-solid fa-satellite-dish me-1"></i> Live GPS on</button>
+            <button type="button" id="btnGps" class="btn btn-outline-success flex-grow-1"><i class="fa-solid fa-location-dot me-1"></i> Add my GPS corner</button>
+            <button type="button" id="btnUndo" class="btn btn-outline-secondary"><i class="fa-solid fa-rotate-left me-1"></i> Undo</button>
+            <button type="button" id="btnClear" class="btn btn-outline-danger"><i class="fa-solid fa-trash me-1"></i> Clear</button>
+        </div>
+        <div id="gpsMsg" class="small text-muted mt-1"></div>
+        <div class="area-card mt-3 mb-3">
+            <div>
+                <div class="lbl">Area: <span id="area-display">0.00</span> ha</div>
+                <div class="sub"><span id="statAcres">0.00</span> acres · perimeter <span id="perimeter-display">0</span> m · <span id="statPts">0</span> corners</div>
+            </div>
+            <span class="check-pill" id="area-pill"><i class="fa-solid fa-check"></i></span>
+        </div>
+        <div class="card card-custom p-3 mb-3">
+            <div class="mb-2">
+                <label class="form-label small text-muted mb-1">Plot name</label>
+                <input type="text" class="form-control" id="plot-name" placeholder="e.g. Green Valley Farm">
+            </div>
+            <div class="mb-2">
+                <label class="form-label small text-muted mb-1">Owner / investor</label>
+                <input type="text" class="form-control" id="owner-name" placeholder="Full name">
+            </div>
+            <div class="row g-2 mb-2">
+                <div class="col-6">
+                    <label class="form-label small text-muted mb-1">Country</label>
+                    <input type="text" class="form-control" id="country" placeholder="Uganda">
+                </div>
+                <div class="col-6">
+                    <label class="form-label small text-muted mb-1">District</label>
+                    <input type="text" class="form-control" id="region" placeholder="Gulu" maxlength="100">
+                </div>
+            </div>
+            <div class="row g-2 mb-2">
+                <div class="col-6">
+                    <label class="form-label small text-muted mb-1">Sub-county</label>
+                    <input type="text" class="form-control" id="subregion" maxlength="100">
+                </div>
+                <div class="col-6">
+                    <label class="form-label small text-muted mb-1">Parish</label>
+                    <input type="text" class="form-control" id="parish" maxlength="100">
+                </div>
+            </div>
+            <div class="mb-2">
+                <label class="form-label small text-muted mb-1">Village</label>
+                <input type="text" class="form-control" id="village" maxlength="100">
+            </div>
+            <div class="row g-2 mb-2">
+                <div class="col-6">
+                    <label class="form-label small text-muted mb-1">Rainfall mm/yr (optional)</label>
+                    <input type="number" class="form-control" id="climate-rain" placeholder="Auto" min="0" max="12000">
+                </div>
+                <div class="col-6">
+                    <label class="form-label small text-muted mb-1">Avg temp °C (optional)</label>
+                    <input type="number" class="form-control" id="climate-temp" placeholder="Auto" min="-10" max="50">
+                </div>
+            </div>
+            <div class="small text-muted mb-2">Leave rainfall and temperature empty: they are filled automatically from the parcel location (NASA POWER long-term average). Type your own values if you know them.</div>
+            <button type="button" id="btn-plan-sampling" class="btn btn-outline-success w-100 mb-2" disabled>
+                <i class="fa-solid fa-map-pin me-1"></i> Plan sampling points
+            </button>
+            <button type="button" id="btn-save-plot" class="btn btn-custom-green btn-app" disabled>
+                <i class="fa-solid fa-floppy-disk me-1"></i> Save parcel
+            </button>
+            <div class="form-text text-center mt-2">Add at least 3 corners to save.</div>
+            <div id="save-status" class="status-message mt-2"></div>
+        </div>
+    </section>
+
+<section id="view-soil" class="app-view" style="display:none;">
+        <div class="wf-strip" data-wf></div>
+        <div class="section-head"><h5>SoilScan</h5><span class="text-muted small">Mini · Manual · Lab</span></div>
+
+        <div class="device-card mb-3" id="soilscan-device-card">
+            <div class="ok-ic"><i class="fa-solid fa-microchip"></i></div>
+            <div class="flex-grow-1">
+                <div class="fw-semibold">SoilScan Mini</div>
+                <div class="small text-muted" id="soilscan-status">No device linked — enter readings by hand</div>
+            </div>
+            <span class="badge bg-secondary" id="soilscan-cal-badge">No device</span>
+        </div>
+
+        <div class="card card-custom p-3 mb-3" id="arm-card">
+            <div class="fw-semibold mb-1"><i class="fa-solid fa-wifi me-1 text-success"></i> Take a reading with your SoilScan</div>
+            <div class="small text-muted mb-2">Choose the planned sampling point, stand on it, tap <b>Connect SoilScan</b>, then press the button on the device. The reading arrives here by Wi-Fi and is checked automatically (calibration, GPS distance, value ranges).</div>
+            <label class="form-label small text-muted">Sampling point</label>
+            <select class="form-select mb-2" id="soil-point"><option value="">No specific point</option></select>
+            <div class="d-flex gap-2">
+                <button type="button" class="btn btn-custom-green flex-fill" id="btn-arm-device"><i class="fa-solid fa-satellite-dish me-1"></i> Connect SoilScan</button>
+                <button type="button" class="btn btn-outline-secondary" id="btn-disarm-device" style="display:none;">Cancel</button>
+            </div>
+            <div class="small mt-2" id="arm-status"></div>
+        </div>
+
+        <div class="card card-custom p-3 mb-3">
+            <div class="fw-semibold mb-1">Or enter a reading by hand</div>
+            <div class="small text-muted mb-2">Typed or phone-relayed readings are used, but marked <b>not verified</b>. Only a reading uploaded by the SoilScan itself can be verified automatically.</div>
+            <div class="row g-2 mb-2">
+                <div class="col-6">
+                    <label class="form-label small text-muted">Mode</label>
+                    <select class="form-select" id="soil-mode">
+                        <option value="Direct Probe">SoilScan reading (relayed)</option>
+                        <option value="Manual" selected>Manual entry</option>
+                        <option value="Lab Analysis">Lab Analysis</option>
+                    </select>
+                </div>
+                <div class="col-6">
+                    <label class="form-label small text-muted">How it reached the phone</label>
+                    <select class="form-select" id="soil-connection">
+                        <option value="Manual" selected>Manual</option>
+                        <option value="Bluetooth">Bluetooth</option>
+                        <option value="USB">USB</option>
+                        <option value="Wi-Fi">Wi-Fi</option>
+                    </select>
+                </div>
+            </div>
+            <div class="d-flex gap-2 mb-3">
+                <button type="button" class="btn btn-outline-secondary w-100" id="btn-soil-gps" title="Attach GPS">
+                    <i class="fa-solid fa-location-dot me-1"></i> Attach GPS to this reading
+                </button>
+            </div>
+            <div class="small text-muted mb-2" id="soil-gps-line">GPS: not set</div>
+            <div class="row g-2">
+                <div class="col-6">
+                    <label class="form-label small text-muted">pH</label>
+                    <input type="number" class="form-control" id="soil-ph" step="0.1" min="3" max="10" placeholder="6.2">
+                </div>
+                <div class="col-6">
+                    <label class="form-label small text-muted">Moisture %</label>
+                    <input type="number" class="form-control" id="soil-moisture" step="0.1" placeholder="22">
+                </div>
+                <div class="col-4">
+                    <label class="form-label small text-muted">N</label>
+                    <input type="number" class="form-control" id="soil-n" placeholder="25">
+                </div>
+                <div class="col-4">
+                    <label class="form-label small text-muted">P</label>
+                    <input type="number" class="form-control" id="soil-p" placeholder="18">
+                </div>
+                <div class="col-4">
+                    <label class="form-label small text-muted">K</label>
+                    <input type="number" class="form-control" id="soil-k" placeholder="95">
+                </div>
+                <div class="col-6">
+                    <label class="form-label small text-muted">EC (dS/m)</label>
+                    <input type="number" class="form-control" id="soil-ec" step="0.01" placeholder="0.5">
+                </div>
+                <div class="col-6">
+                    <label class="form-label small text-muted">Temp °C</label>
+                    <input type="number" class="form-control" id="soil-temp" step="0.1" placeholder="26">
+                </div>
+                <div class="col-6">
+                    <label class="form-label small text-muted">Texture</label>
+                    <select class="form-select" id="soil-texture">
+                        <option value="loam">Loam</option>
+                        <option value="sandy loam">Sandy Loam</option>
+                        <option value="clay loam">Clay Loam</option>
+                        <option value="clay">Clay</option>
+                        <option value="sandy">Sandy</option>
+                    </select>
+                </div>
+                <div class="col-6">
+                    <label class="form-label small text-muted">Drainage</label>
+                    <select class="form-select" id="soil-drainage">
+                        <option value="Well Drained">Well drained</option>
+                        <option value="Moderate">Moderate</option>
+                        <option value="Poorly Drained">Poorly drained</option>
+                    </select>
+                </div>
+            </div>
+            <div class="row g-2 mt-1">
+                <div class="col-6">
+                    <label class="form-label small text-muted">Soil depth (cm)</label>
+                    <input type="number" class="form-control" id="soil-depth" step="1" min="0" max="500" placeholder="80">
+                </div>
+            </div>
+            <button type="button" id="btn-save-soil" class="btn btn-custom-green btn-app mt-3">
+                <i class="fa-solid fa-floppy-disk me-1"></i> Save SoilScan reading
+            </button>
+            <div id="soil-save-status" class="small mt-2" role="status"></div>
+            <div class="small text-muted text-center mt-2">
+                Values are range-checked and stored against the selected parcel and sampling point. Use Assess after saving.
+            </div>
+        </div>
+
+        <div class="section-head"><h5>Recent readings</h5></div>
+        <div id="soil-readings-list" class="mb-3">
+            <div class="text-muted small">Save a parcel first, then take a reading.</div>
+        </div>
+    </section>
+
+    <section id="view-climate" class="app-view" style="display:none;">
+        <div class="wf-strip" data-wf></div>
+        <div class="section-head"><h5>Climate</h5><span class="text-muted small">Step 5 · rainfall &amp; temperature</span></div>
+        <p class="text-muted small mb-2">Filled automatically from the parcel location when you save it. Real data or "Not available": nothing is guessed.</p>
+        <div class="card card-custom p-3 mb-3" id="climate-card">
+            <div class="fw-semibold mb-1"><i class="fa-solid fa-cloud-sun-rain me-1 text-success"></i> Climate of this parcel</div>
+            <div id="climate-line" class="mb-1">Select a parcel to see its climate.</div>
+            <div id="climate-detail" class="small text-muted mb-2"></div>
+            <div class="d-flex gap-2">
+                <button type="button" class="btn btn-sm btn-outline-success flex-fill" id="btn-climate-auto"><i class="fa-solid fa-location-crosshairs me-1"></i> Fill from location</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary" id="btn-climate-edit">Enter my own</button>
+            </div>
+            <div id="climate-edit" style="display:none;" class="mt-2">
+                <div class="row g-2">
+                    <div class="col-6"><label class="form-label small text-muted mb-1">Rainfall mm/yr</label>
+                        <input type="number" class="form-control" id="assess-rain" min="0" max="12000" step="any"></div>
+                    <div class="col-6"><label class="form-label small text-muted mb-1">Avg temp °C</label>
+                        <input type="number" class="form-control" id="assess-temp" min="-10" max="50" step="any"></div>
+                </div>
+                <button type="button" class="btn btn-sm btn-custom-green w-100 mt-2" id="btn-climate-save">Save my values</button>
+            </div>
+            <div id="climate-status" class="small mt-2" role="status"></div>
+        </div>
+        <button type="button" class="btn btn-custom-green btn-app" data-view="assess"><i class="fa-solid fa-chart-column me-1"></i> Next: Suitability</button>
+    </section>
+
+<section id="view-assess" class="app-view" style="display:none;">
+        <div class="wf-strip" data-wf></div>
+        <div class="section-head"><h5>Suitability</h5><span class="text-muted small">Step 6 · FAO land qualities</span></div>
+        <div class="card card-custom p-3 mb-3">
+            <label class="form-label small text-muted">Crop (Land Utilisation Type)</label>
+            <select class="form-select mb-3" id="crop-select">
+                <option value="Maize">Maize</option>
+                <option value="Soybeans">Soybeans</option>
+                <option value="Beans">Beans</option>
+                <option value="Rice">Rice</option>
+                <option value="Robusta Coffee">Robusta Coffee</option>
+                <option value="Wheat">Wheat</option>
+                <option value="Cassava">Cassava</option>
+            </select>
+            <button type="button" id="btn-assess" class="btn btn-custom-green btn-app">
+                <i class="fa-solid fa-wand-magic-sparkles me-1"></i> Run assessment
+            </button>
+        </div>
+        <div id="assessment-result" class="card card-custom p-3" style="display:none;">
+            <div class="d-flex align-items-center gap-2 mb-2">
+                <span class="badge bg-success fs-5" id="suit-badge">S2</span>
+                <span class="text-muted small">FAO Land Qualities</span>
+            </div>
+            <div class="row g-2 small">
+                <div class="col-6"><span class="text-muted">Score</span><div class="fw-bold" id="res-score">—</div></div>
+                <div class="col-6"><span class="text-muted">Limiting</span><div class="fw-bold" id="res-limit">—</div></div>
+            </div>
+            <p class="small mt-2 mb-1" id="res-plain"></p>
+            <p class="small text-muted mb-1" id="res-trust"></p>
+            <p class="small text-muted mt-2 mb-2" id="res-recs"></p>
+            <button type="button" id="btn-goto-enterprise" class="btn btn-warning text-dark w-100">
+                <i class="fa-solid fa-tractor me-1"></i> Next: Enterprise plan
+            </button>
+        </div>
+    </section>
+
+    
+    
+    <section id="view-enterprise" class="app-view" style="display:none;">
+        <div class="wf-strip" data-wf></div>
+        <div class="section-head"><h5>Enterprise plan</h5><span class="text-muted small">Step 7 · business on this land</span></div>
+        <div class="card card-custom p-3 mb-3">
+            <p class="small text-muted">After suitability, choose the farm business type. Then review investment and passport.</p>
+            <div class="mb-2">
+                <label class="form-label small text-muted">Enterprise type</label>
+                <select class="form-select" id="ent-type">
+                    <option value="Crop Production">Crop Production</option>
+                    <option value="Livestock Enterprise">Livestock Enterprise</option>
+                    <option value="Mixed Farming">Mixed Farming System</option>
+                </select>
+            </div>
+            <div class="mb-2">
+                <label class="form-label small text-muted">Enterprise name</label>
+                <input type="text" class="form-control" id="ent-name" placeholder="e.g. Commercial Maize Enterprise">
+            </div>
+            <div class="mb-2">
+                <label class="form-label small text-muted">Production system</label>
+                <select class="form-select" id="ent-system">
+                    <option value="Commercial Rainfed">Commercial Rainfed</option>
+                    <option value="Commercial Rainfed Mechanized">Commercial Rainfed Mechanized</option>
+                    <option value="Irrigated">Irrigated</option>
+                    <option value="Smallholder Rainfed">Smallholder Rainfed</option>
+                </select>
+            </div>
+            <button type="button" id="btn-save-enterprise" class="btn btn-custom-green btn-app">
+                <i class="fa-solid fa-tractor me-1"></i> Register enterprise
+            </button>
+        </div>
+        <div id="enterprise-result" class="card card-custom p-3" style="display:none;">
+            <div class="d-flex align-items-center gap-2 mb-2">
+                <span class="badge bg-warning text-dark" id="ent-score-badge">—</span>
+                <span class="text-muted small">Feasibility</span>
+            </div>
+            <div class="small" id="ent-result-body"></div>
+            <button type="button" class="btn btn-warning text-dark w-100 mt-2" data-view="investment">
+                <i class="fa-solid fa-coins me-1"></i> Next: Investment
+            </button>
+        </div>
+    </section>
+
+    <section id="view-investment" class="app-view" style="display:none;">
+        <div class="wf-strip" data-wf></div>
+        <div class="section-head"><h5>Investment</h5><span class="text-muted small">Step 8 · cost, revenue &amp; ROI (UGX)</span></div>
+        <div class="card card-custom p-3 mb-3">
+            <label class="form-label small text-muted">Assessed crop</label>
+            <select class="form-select mb-2" id="inv-crop"><option value="">Run the suitability step first</option></select>
+            <div class="small text-muted mb-2">Benchmark costs, yields and prices for the parcel area, adjusted for how suitable the land is. All figures are in Uganda shillings (UGX).</div>
+            <button type="button" id="btn-invest" class="btn btn-custom-green btn-app"><i class="fa-solid fa-coins me-1"></i> Calculate investment</button>
+            <div id="inv-status" class="small mt-2" role="status"></div>
+        </div>
+        <div id="investment-result" class="card card-custom p-3 mb-3" style="display:none;">
+            <div class="d-flex align-items-center gap-2 mb-2">
+                <span class="badge fs-6" id="inv-reco">—</span>
+                <span class="text-muted small" id="inv-crop-label"></span>
+            </div>
+            <div class="row g-2 small">
+                <div class="col-6"><span class="text-muted">Total cost</span><div class="fw-bold" id="inv-total">—</div></div>
+                <div class="col-6"><span class="text-muted">Expected revenue</span><div class="fw-bold" id="inv-revenue">—</div></div>
+                <div class="col-6"><span class="text-muted">Net profit</span><div class="fw-bold" id="inv-profit">—</div></div>
+                <div class="col-6"><span class="text-muted">ROI</span><div class="fw-bold" id="inv-roi">—</div></div>
+                <div class="col-6"><span class="text-muted">Payback</span><div class="fw-bold" id="inv-payback">—</div></div>
+                <div class="col-6"><span class="text-muted">Expected yield</span><div class="fw-bold" id="inv-yield">—</div></div>
+            </div>
+            <div class="small text-muted mt-2" id="inv-breakdown"></div>
+            <div class="small mt-2" id="inv-rule"></div>
+            <div class="small text-muted mt-1" id="inv-disclaimer"></div>
+            <button type="button" class="btn btn-outline-success w-100 mt-3" data-view="reports"><i class="fa-solid fa-id-card me-1"></i> Next: Passport</button>
+        </div>
+    </section>
+
+    <section id="view-reports" class="app-view" style="display:none;">
+        <div class="wf-strip" data-wf></div>
+        <div class="section-head"><h5>Passport</h5><span class="text-muted small">Land Investment Passport</span></div>
+        <div class="card card-custom p-3 mb-3" id="passport-card">
+            <div class="fw-semibold" id="passport-title">Select a parcel on the Map tab</div>
+            <div class="small text-muted mb-2" id="passport-code"></div>
+            <ul class="list-unstyled small mb-2" id="passport-checklist"></ul>
+            <a id="btn-passport-pdf" class="btn btn-custom-green w-100" href="#" style="display:none;"><i class="fa-solid fa-file-pdf me-1"></i> Download PDF passport</a>
+            <div class="small text-muted mt-2" id="passport-note"></div>
+        </div>
+        <div class="section-head"><h5>My assessments</h5></div>
+        <div id="reports-list"><div class="text-muted small">Loading…</div></div>
+    </section>
+
+    <section id="view-profile" class="app-view" style="display:none;">
+        <div class="section-head"><h5>Profile</h5></div>
+        <div class="card card-custom p-4 text-center mb-3" id="profile-hero">
+            <div id="profile-avatar" class="mx-auto mb-2 d-flex align-items-center justify-content-center rounded-circle text-white fw-bold"
+                 style="width:78px;height:78px;font-size:1.9rem;background:linear-gradient(135deg,#0f4a22,#3da14a)">?</div>
+            <h4 class="mb-0" id="profile-name">—</h4>
+            <div class="text-muted small" id="profile-email">—</div>
+            <div class="text-muted small" id="profile-phone"></div>
+            <div class="mt-2"><span class="badge bg-success fs-6" id="profile-role">user</span></div>
+        </div>
+
+        <div class="list-group card-custom card overflow-hidden mb-3" id="profile-menu">
+            <a class="list-group-item list-group-item-action py-3" href="#" data-view="map">
+                <i class="fa-solid fa-location-dot text-success me-3"></i>My farms
+            </a>
+            <a class="list-group-item list-group-item-action py-3" href="#" data-view="scanner">
+                <i class="fa-solid fa-flask text-success me-3"></i>My SoilScan devices
+            </a>
+            <a class="list-group-item list-group-item-action py-3" href="#" data-view="reports">
+                <i class="fa-solid fa-chart-simple text-success me-3"></i>Reports &amp; passports
+            </a>
+            <a class="list-group-item list-group-item-action py-3" href="#" data-view="admin" id="profile-admin-link" style="display:none;">
+                <i class="fa-solid fa-user-shield text-success me-3"></i>Admin module
+            </a>
+            <a class="list-group-item list-group-item-action py-3" href="#" id="profile-edit-link">
+                <i class="fa-solid fa-user-pen text-success me-3"></i>Edit name / phone
+            </a>
+        </div>
+
+        <div class="card card-custom p-3 mb-3" id="profile-edit-card" style="display:none;">
+            <h6 class="fw-bold">Edit profile</h6>
+            <input type="text" class="form-control mb-2" id="profile-edit-name" placeholder="Full name">
+            <input type="text" class="form-control mb-2" id="profile-edit-phone" placeholder="Phone">
+            <button type="button" class="btn btn-custom-green w-100" id="profile-save-edit">Save</button>
+        </div>
+
+        <div class="section-head"><h5>Alerts</h5></div>
+        <div id="alerts-list" class="mb-3"></div>
+
+        <button type="button" class="btn btn-outline-danger btn-app" id="btn-logout">
+            <i class="fa-solid fa-right-from-bracket me-1"></i> Log out
+        </button>
+    </section>
+
+
+    <section id="view-admin" class="app-view" style="display:none;">
+        <div class="section-head"><h5>Admin panel</h5><span class="text-muted small">Staff only</span></div>
+        <div class="card card-custom p-3 mb-3" id="admin-gate">
+            <p class="mb-2">This area is for <strong>administrators</strong> only. Farmers use Home, Map, Soil, Assess and SPORA.</p>
+            <p class="small text-muted mb-0">Log in with an admin account to see system stats, users and all parcels.</p>
+        </div>
+        <div id="admin-content" style="display:none;">
+            <div class="stat-row mb-3">
+                <div class="stat"><b id="adm-users">—</b><span>Users</span></div>
+                <div class="stat"><b id="adm-parcels">—</b><span>Parcels</span></div>
+                <div class="stat"><b id="adm-assess">—</b><span>Assessments</span></div>
+            </div>
+            <div class="stat-row mb-3">
+                <div class="stat"><b id="adm-soil">—</b><span>Soil readings</span></div>
+                <div class="stat"><b id="adm-chats">—</b><span>SPORA chats</span></div>
+                <div class="stat"><b id="adm-farmers">—</b><span>Farmers</span></div>
+            </div>
+            <div class="section-head"><h5>Users</h5></div>
+            <div id="admin-users" class="mb-3"></div>
+            <div class="section-head"><h5>Recent parcels</h5></div>
+            <div id="admin-parcels"></div>
+            <div class="section-head mt-3"><h5>Audit log</h5></div>
+            <div id="admin-audit" class="mb-3 small"></div>
+            <div class="section-head"><h5>SoilScan calibration</h5></div>
+            <div id="cal-wizard" class="mb-3"></div>
+        </div>
+    </section>
+
+</main>
+
+<nav class="bottom-nav bottom-nav-3" aria-label="Main">
+    <a href="#" data-view="home" class="active"><i class="fa-solid fa-house"></i>Home</a>
+    <a href="#" data-view="scanner" class="nav-scan" id="nav-scan-btn" title="Scan SoilScan">
+        <span class="scan-fab"><i class="fa-solid fa-qrcode"></i></span>
+        <span class="scan-label">Scan</span>
+    </a>
+    <a href="#" data-view="profile"><i class="fa-solid fa-user"></i>Profile</a>
+</nav>
+
+<button type="button" id="spora-fab" class="spora-fab" title="Ask SPORA AI" aria-label="Ask SPORA AI"><span>✦</span></button>
+<div id="spora-panel" class="spora-panel" role="dialog" aria-label="SPORA AI chat">
+    <div class="spora-scrim" id="spora-scrim"></div>
+    <aside class="spora-sidebar" id="spora-sidebar">
+        <div class="spora-sidebar-head">
+            <h3>SPORA</h3>
+            <button type="button" class="spora-close" id="spora-sidebar-close" aria-label="Close menu">‹</button>
+        </div>
+        <button type="button" class="spora-new-chat" id="spora-new">＋ New chat</button>
+        <button type="button" class="spora-new-chat" id="spora-temp" style="margin-top:0;opacity:.9;font-weight:500;">⏱ Temporary chat</button>
+        <div class="spora-chat-list" id="spora-chat-list"></div>
+    </aside>
+    <div class="spora-main">
+        <div class="spora-header">
+            <button type="button" class="spora-menu-btn" id="spora-menu" aria-label="Chats">☰</button>
+            <div class="spora-header-title">
+                <h3>SPORA AI</h3>
+                <div class="sub" id="spora-mode-label">Land · Soil · Suitability</div>
+            </div>
+            <button type="button" class="spora-close" id="spora-close" aria-label="Close">&times;</button>
+        </div>
+        <div class="spora-messages" id="spora-messages"></div>
+        <div class="spora-input-row">
+            <input type="text" id="spora-input" placeholder="Ask SPORA anything about your land…" autocomplete="off">
+            <button type="button" id="spora-send" title="Send">↑</button>
+        </div>
+    </div>
+</div>
+
+<div id="passport-modal" class="modal" style="display:none;">
+    <div class="modal-content card-custom p-3">
+        <div class="d-flex justify-content-between align-items-center mb-2">
+            <h5 class="mb-0">Land Investment Passport</h5>
+            <button type="button" class="btn btn-sm btn-outline-secondary" id="close-passport">Close</button>
+        </div>
+        <pre id="passport-content" class="small bg-light p-2 rounded" style="max-height:60vh;overflow:auto;"></pre>
+    </div>
+</div>
+
+</div><!-- /app-shell -->
+
+<script src="{{ static_v('vendor/bootstrap/bootstrap.bundle.min.js') }}"></script>
+<script src="{{ static_v('vendor/leaflet/leaflet.js') }}"></script>
+<script src="{{ static_v('js/boot.js') }}"></script>
+<script src="{{ static_v('js/safe-dom.js') }}"></script>
+<script src="{{ static_v('js/offline.js') }}"></script>
+<script src="{{ static_v('js/auth-gate.js') }}"></script>
+<script src="{{ static_v('js/map.js') }}"></script>
+<script src="{{ static_v('js/spora.js') }}"></script>
+<script src="{{ static_v('js/nav.js') }}"></script>
+<script src="{{ static_v('js/admin.js') }}"></script>
+<script src="{{ static_v('js/extras.js') }}"></script>
+<script src="{{ static_v('js/devices.js') }}"></script>
+<script src="{{ static_v('js/workflow.js') }}"></script>
+<script src="{{ static_v('js/soilscan_link.js') }}"></script>
+<script src="{{ static_v('js/calibration-admin.js') }}"></script>
+</body>
+</html>

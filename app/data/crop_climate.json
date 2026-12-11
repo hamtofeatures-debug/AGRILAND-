@@ -1,0 +1,12 @@
+{
+  "_note": "Annual rainfall window and minimum rooting depth per crop, used to rate the rainfall_adequacy and rooting_depth qualities. Indicative planning ranges only.",
+  "crops": {
+    "Maize":          {"min_rainfall_mm": 600,  "max_rainfall_mm": 1200, "min_depth_cm": 50,  "reviewed": true,  "source": "AGRILAND Master Package crop table (FAO Soils Bulletin 32)"},
+    "Rice":           {"min_rainfall_mm": 1000, "max_rainfall_mm": 1800, "min_depth_cm": 40,  "reviewed": true,  "source": "AGRILAND Master Package crop table (FAO Soils Bulletin 32)"},
+    "Soybeans":       {"min_rainfall_mm": 500,  "max_rainfall_mm": 900,  "min_depth_cm": 45,  "reviewed": true,  "source": "AGRILAND Master Package crop table (FAO Soils Bulletin 32)"},
+    "Robusta Coffee": {"min_rainfall_mm": 1200, "max_rainfall_mm": 2000, "min_depth_cm": 100, "reviewed": true,  "source": "AGRILAND Master Package crop table (FAO Soils Bulletin 32)"},
+    "Beans":          {"min_rainfall_mm": 600,  "max_rainfall_mm": 1200, "min_depth_cm": 50,  "reviewed": false, "source": "General agronomic range added during integration; confirm with an extension officer"},
+    "Wheat":          {"min_rainfall_mm": 450,  "max_rainfall_mm": 800,  "min_depth_cm": 60,  "reviewed": false, "source": "General agronomic range added during integration; confirm with an extension officer"},
+    "Cassava":        {"min_rainfall_mm": 750,  "max_rainfall_mm": 1500, "min_depth_cm": 50,  "reviewed": false, "source": "General agronomic range added during integration; confirm with an extension officer"}
+  }
+}

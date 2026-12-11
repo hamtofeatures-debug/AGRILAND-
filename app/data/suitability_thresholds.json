@@ -1,0 +1,13 @@
+{
+  "last_reviewed": "2026-11-27",
+  "disclaimer": "Indicative FAO-style benchmarks for decision support only. Not a formal land evaluation or loan appraisal.",
+  "default_crop": "Maize",
+  "qualities": {
+    "moisture_availability": {"good_min_moisture_pct": 18, "fair_min_moisture_pct": 12},
+    "nutrient_availability": {"good_n": 25, "fair_n": 15, "good_p": 20, "fair_p": 12, "good_k": 100, "fair_k": 70},
+    "soil_reaction": {"ph_good_min": 5.5, "ph_good_max": 7.2, "ph_fair_min": 5.0, "ph_fair_max": 7.8},
+    "rooting_conditions": {"preferred_textures": ["loam", "sandy loam", "clay loam"]},
+    "oxygen_availability": {"good_drainage": ["Well Drained", "Well drained"], "poor_drainage": ["Poorly Drained", "Poorly drained"]}
+  },
+  "class_by_min_quality_score": {"S1": 3, "S2": 2, "S3": 1, "N": 0}
+}
