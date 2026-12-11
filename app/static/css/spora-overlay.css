@@ -1,0 +1,308 @@
+/* ========== SPORA – Grok-style full-screen glass chat ========== */
+
+.spora-fab {
+  position: fixed;
+  right: 16px;
+  bottom: calc(var(--tab-h, 62px) + 14px + env(safe-area-inset-bottom));
+  z-index: 3000;
+  width: 56px; height: 56px;
+  border-radius: 50%; border: none; cursor: pointer;
+  background: linear-gradient(145deg, #1a1a1a, #333);
+  color: #fff; font-size: 1.35rem;
+  box-shadow: 0 8px 28px rgba(0,0,0,.35);
+  display: flex; align-items: center; justify-content: center;
+  border: 1px solid rgba(255,255,255,.12);
+}
+.spora-fab:active { transform: scale(.96); }
+
+/* Full-screen glass shell */
+.spora-panel {
+  position: fixed;
+  inset: 0;
+  z-index: 4000;
+  display: none;
+  flex-direction: row;
+  background: rgba(12, 14, 18, 0.55);
+  backdrop-filter: blur(28px) saturate(1.4);
+  -webkit-backdrop-filter: blur(28px) saturate(1.4);
+  color: #f2f4f8;
+  overflow: hidden;
+}
+.spora-panel.open { display: flex; }
+
+/* Sidebar – Grok-like history drawer */
+.spora-sidebar {
+  width: min(300px, 86vw);
+  max-width: 300px;
+  background: rgba(8, 10, 14, 0.72);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+  border-right: 1px solid rgba(255,255,255,.08);
+  display: flex;
+  flex-direction: column;
+  transform: translateX(-105%);
+  transition: transform .28s ease;
+  position: absolute;
+  top: 0; bottom: 0; left: 0;
+  z-index: 5;
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.spora-panel.sidebar-open .spora-sidebar {
+  transform: translateX(0);
+}
+.spora-sidebar-head {
+  display: flex; align-items: center; gap: 10px;
+  padding: 14px 12px;
+  border-bottom: 1px solid rgba(255,255,255,.08);
+}
+.spora-sidebar-head h3 {
+  margin: 0; font-size: 1rem; font-weight: 600; flex: 1;
+}
+.spora-new-chat {
+  width: 100%;
+  margin: 10px 12px 6px;
+  width: calc(100% - 24px);
+  border: 1px solid rgba(255,255,255,.14);
+  background: rgba(255,255,255,.06);
+  color: #fff;
+  border-radius: 12px;
+  padding: 11px 14px;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
+}
+.spora-new-chat:active { background: rgba(255,255,255,.12); }
+.spora-chat-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 6px 10px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: none;
+  background: transparent;
+  border: 0;
+}
+.spora-chat-item {
+  border: 0;
+  background: transparent;
+  color: rgba(255,255,255,.82);
+  text-align: left;
+  padding: 10px 12px;
+  border-radius: 10px;
+  font-size: .88rem;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: none;
+}
+.spora-chat-item:hover, .spora-chat-item.active {
+  background: rgba(255,255,255,.1);
+  color: #fff;
+}
+
+/* Main chat column */
+.spora-main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  width: 100%;
+  background: transparent;
+}
+
+.spora-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  padding-top: calc(12px + env(safe-area-inset-top));
+  border-bottom: 1px solid rgba(255,255,255,.08);
+  background: rgba(0,0,0,.2);
+}
+.spora-menu-btn, .spora-close {
+  width: 40px; height: 40px;
+  border-radius: 12px;
+  border: 0;
+  background: rgba(255,255,255,.08);
+  color: #fff;
+  font-size: 1.15rem;
+  cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+}
+.spora-header-title {
+  flex: 1;
+  min-width: 0;
+}
+.spora-header-title h3 {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 650;
+  letter-spacing: -.01em;
+}
+.spora-header-title .sub {
+  font-size: .72rem;
+  opacity: .7;
+}
+
+.spora-messages {
+  flex: 1;
+  overflow-y: auto;
+  padding: 18px 16px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  background: transparent;
+}
+.spora-bubble {
+  max-width: min(92%, 640px);
+  padding: 12px 14px;
+  border-radius: 16px;
+  font-size: .95rem;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.spora-bubble.bot {
+  align-self: flex-start;
+  background: rgba(255,255,255,.08);
+  border: 1px solid rgba(255,255,255,.06);
+  border-top-left-radius: 6px;
+  color: #eef1f6;
+}
+.spora-bubble.user {
+  align-self: flex-end;
+  background: rgba(255,255,255,.16);
+  border: 1px solid rgba(255,255,255,.1);
+  border-top-right-radius: 6px;
+  color: #fff;
+}
+.spora-source {
+  font-size: .68rem;
+  color: rgba(255,255,255,.45);
+  margin: -6px 0 4px 6px;
+  align-self: flex-start;
+}
+.spora-suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.spora-chip {
+  font-size: .78rem;
+  padding: 8px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(255,255,255,.16);
+  background: rgba(255,255,255,.06);
+  color: rgba(255,255,255,.9);
+  cursor: pointer;
+}
+.spora-chip:active { background: rgba(255,255,255,.14); }
+
+.spora-input-row {
+  display: flex;
+  gap: 10px;
+  padding: 12px 14px calc(12px + env(safe-area-inset-bottom));
+  background: rgba(0,0,0,.28);
+  border-top: 1px solid rgba(255,255,255,.08);
+  align-items: center;
+}
+.spora-input-row input {
+  flex: 1;
+  border: 1px solid rgba(255,255,255,.12);
+  border-radius: 22px;
+  padding: 12px 16px;
+  font-size: .95rem;
+  outline: none;
+  background: rgba(255,255,255,.08);
+  color: #fff;
+}
+.spora-input-row input::placeholder { color: rgba(255,255,255,.45); }
+.spora-input-row button {
+  width: 44px; height: 44px;
+  border-radius: 50%;
+  border: 0;
+  background: #fff;
+  color: #111;
+  font-size: 1rem;
+  cursor: pointer;
+  font-weight: 700;
+}
+
+/* Dim overlay when sidebar open on mobile */
+.spora-scrim {
+  display: none;
+  position: absolute;
+  inset: 0;
+  background: rgba(0,0,0,.35);
+  z-index: 4;
+}
+.spora-panel.sidebar-open .spora-scrim {
+  display: block;
+}
+
+/* Auth form inside glass */
+.spora-auth {
+  display: flex; flex-direction: column; gap: 8px;
+  background: rgba(255,255,255,.08);
+  padding: 14px; border-radius: 14px;
+  border: 1px solid rgba(255,255,255,.1);
+  max-width: 360px;
+}
+.spora-auth input {
+  border: 1px solid rgba(255,255,255,.14);
+  border-radius: 10px;
+  padding: 10px;
+  font-size: .9rem;
+  background: rgba(0,0,0,.25);
+  color: #fff;
+}
+.spora-auth-btns { display: flex; gap: 8px; }
+.spora-auth-btns button {
+  flex: 1; border: 0; border-radius: 10px; padding: 10px;
+  font-weight: 600; cursor: pointer;
+  background: #fff; color: #111;
+}
+.spora-auth-btns #spora-register-btn {
+  background: rgba(255,255,255,.15); color: #fff;
+}
+
+/* Hide old green WhatsApp look helpers still referenced */
+.spora-tools { display: none; }
+.spora-tool-btn { display: none; }
+
+/* Keep bottom FAB clear of tab bar */
+@media (min-width: 768px) {
+  .spora-sidebar {
+    position: relative;
+    transform: none;
+  }
+  .spora-panel.sidebar-open .spora-sidebar,
+  .spora-panel .spora-sidebar {
+    transform: none;
+  }
+  .spora-scrim { display: none !important; }
+  .spora-panel.sidebar-collapsed .spora-sidebar {
+    display: none;
+  }
+}
+
+
+/* Master-style full auth screen */
+.auth-screen-full {
+  position: fixed; inset: 0; z-index: 5000;
+  overflow-y: auto;
+  background: #0b3a1a;
+}
+.auth-screen-full.hidden { display: none !important; }
+.auth-screen-full .auth-card {
+  margin: -52px auto 24px;
+  max-width: 440px;
+}
+
+
+.spora-feedback { display: flex; align-items: center; gap: 8px; font-size: .75rem; opacity: .85; margin: -2px 0 8px 6px; }
+.spora-feedback button { border: 1px solid rgba(128,128,128,.4); background: transparent; border-radius: 999px; padding: 1px 9px; line-height: 1.6; cursor: pointer; }
+.spora-feedback button:hover { background: rgba(128,128,128,.15); }

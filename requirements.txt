@@ -1,0 +1,10 @@
+flask==3.0.3
+flask-sqlalchemy==3.1.1
+flask-login==0.6.3
+flask-migrate==4.0.7
+werkzeug==3.0.3
+python-dotenv==1.0.1
+gunicorn==22.0.0
+reportlab==4.2.2
+requests==2.32.3
+google-auth==2.35.0

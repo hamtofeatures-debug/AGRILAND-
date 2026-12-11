@@ -1,0 +1,18 @@
+services:
+  web:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      # Compose refuses to start without a real secret; there is no default.
+      SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY (python3 -c "import secrets; print(secrets.token_hex(32))")}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:?Set GOOGLE_CLIENT_ID (Google Cloud Console > Credentials > OAuth client ID)}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:?Set ADMIN_EMAIL to the Google account that should be admin}
+      FLASK_ENV: production
+      # Set to 1 once the app is served over HTTPS (required for secure cookies in production)
+      SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-0}
+      TRUST_PROXY: ${TRUST_PROXY:-0}
+    volumes:
+      - agriland_data:/app/instance
+volumes:
+  agriland_data:
