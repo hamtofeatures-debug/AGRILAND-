@@ -46,8 +46,8 @@ const char* FIRMWARE_VER  = "v1.3.0";
 
 // --- Wi-Fi sync (optional). Set ENABLE_WIFI_SYNC to 0 for Bluetooth/USB only.
 #define ENABLE_WIFI_SYNC 1
-const char* WIFI_SSID     = "AGRILAND_FIELD_NET";
-const char* WIFI_PASSWORD = "agrilandpassword";
+const char* WIFI_SSID     = "";   // set your network name here before flashing
+const char* WIFI_PASSWORD = "";   // set your WiFi password here before flashing (never commit it)
 const char* SERVER_URL    = "http://192.168.1.100:5000";   // computer's LAN IP, or https://... when online
 const char* DEVICE_KEY    = "agl_PASTE_YOUR_KEY_HERE";
 
