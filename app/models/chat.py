@@ -27,6 +27,23 @@ class ChatMessage(db.Model):
     session_id = db.Column(db.Integer, db.ForeignKey('chat_sessions.id'), nullable=False, index=True)
     role = db.Column(db.String(20), nullable=False)  # user | assistant
     content = db.Column(db.Text, nullable=False)
-    intent = db.Column(db.String(40), index=True)         # what SPORA understood (assistant messages)
-    feedback = db.Column(db.SmallInteger)                 # 1 = helpful, -1 = not helpful, empty = no vote
+    provider = db.Column(db.String(20), nullable=True)      # 'gemini' | 'groq' for AI answers, empty otherwise
+    created_at = db.Column(db.DateTime, default=utcnow)
+
+    attachments = db.relationship('SporaAttachment', backref='message', lazy=True,
+                                  cascade='all, delete-orphan')
+
+
+class SporaAttachment(db.Model):
+    """A photo or video a farmer attached in SPORA. The file lives on disk (see services/spora_media);
+    message_id stays empty until the message it belongs to is sent."""
+    __tablename__ = 'spora_attachments'
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False, index=True)
+    message_id = db.Column(db.Integer, db.ForeignKey('chat_messages.id'), nullable=True, index=True)
+    kind = db.Column(db.String(10), nullable=False)          # image | video
+    mime = db.Column(db.String(60), nullable=False)
+    size_bytes = db.Column(db.Integer, nullable=False)
+    stored_name = db.Column(db.String(80), nullable=False)   # random name; never the uploaded file name
     created_at = db.Column(db.DateTime, default=utcnow)

@@ -109,24 +109,3 @@ def set_status(user_id):
     db.session.commit()
     log_action(current_user.id, 'set_status', f'user_id={user_id} status={status}')
     return jsonify({'success': True, 'status': status})
-
-
-@admin_bp.route('/spora/stats')
-def spora_stats():
-    """How well SPORA is doing, as COUNTS only. No message text is returned: farmers' chats stay private."""
-    from sqlalchemy import func
-    from app.models.chat import ChatMessage
-    bot = ChatMessage.query.filter(ChatMessage.role == 'assistant', ChatMessage.intent.isnot(None))
-    by_intent = dict(db.session.query(ChatMessage.intent, func.count(ChatMessage.id))
-                     .filter(ChatMessage.role == 'assistant', ChatMessage.intent.isnot(None))
-                     .group_by(ChatMessage.intent).all())
-    total = sum(by_intent.values())
-    fallback = by_intent.get('fallback', 0)
-    down = dict(db.session.query(ChatMessage.intent, func.count(ChatMessage.id))
-                .filter(ChatMessage.role == 'assistant', ChatMessage.feedback == -1)
-                .group_by(ChatMessage.intent).all())
-    return jsonify({'success': True, 'answers': total, 'not_understood': fallback,
-                    'not_understood_rate': round(fallback / total, 3) if total else None,
-                    'thumbs_up': bot.filter(ChatMessage.feedback == 1).count(),
-                    'thumbs_down': bot.filter(ChatMessage.feedback == -1).count(),
-                    'thumbs_down_by_topic': down, 'by_topic': by_intent})

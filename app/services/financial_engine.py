@@ -79,20 +79,3 @@ def calculate_investment(crop, area_ha, suitability_class, currency='UGX'):
         'yield_factor': factor,
         'price_per_kg': bm['price_per_kg']
     }
-
-
-# Rule of thumb shown to the user in small print (same thresholds as the AGRILAND Master Package).
-INVEST_MIN_ROI = 25.0
-INVEST_MAX_PAYBACK_YEARS = 3.0
-CURRENCY = 'UGX'          # benchmark prices and costs are in Uganda shillings; no conversion is done
-
-
-def recommendation(roi_percent, payback_years, suitability_class=None):
-    """Returns (text, level) with level in good | warn | bad."""
-    if suitability_class == 'N':
-        return 'Do not invest', 'bad'
-    if roi_percent is None or roi_percent <= 0:
-        return 'Do not invest', 'bad'
-    if roi_percent >= INVEST_MIN_ROI and payback_years is not None and 0 < payback_years <= INVEST_MAX_PAYBACK_YEARS:
-        return 'Invest', 'good'
-    return 'Proceed with caution', 'warn'

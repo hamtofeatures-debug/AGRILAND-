@@ -1,0 +1,59 @@
+/* ===== Settings screens (design from the mockup) ===== */
+.set-banner { display: flex; align-items: center; gap: 16px; background: var(--g100); border-radius: 22px; padding: 18px 20px; margin-bottom: 14px; }
+.set-banner .gear { font-size: 2.4rem; color: var(--g800); flex: none; }
+.set-banner h4 { margin: 0; color: var(--g900); font-weight: 800; }
+.set-banner p { margin: 0; color: var(--ink); font-size: .9rem; }
+.set-back { flex: none; width: 40px; height: 40px; border-radius: 50%; border: 0; background: #fff; color: var(--g800); box-shadow: var(--shadow); display: inline-flex; align-items: center; justify-content: center; }
+.set-row { display: flex; align-items: center; gap: 16px; background: #fff; border-radius: 20px; padding: 14px 16px; margin-bottom: 12px; box-shadow: var(--shadow); text-decoration: none; color: var(--ink); width: 100%; border: 0; text-align: left; }
+.set-row:hover { color: var(--ink); }
+.set-ic { flex: none; width: 52px; height: 52px; border-radius: 50%; background: var(--g100); color: var(--g800); display: inline-flex; align-items: center; justify-content: center; font-size: 1.5rem; }
+.set-txt { flex: 1; min-width: 0; }
+.set-txt b { display: block; font-size: 1.02rem; font-weight: 700; }
+.set-txt span { display: block; color: var(--muted); font-size: .88rem; }
+.set-chev { flex: none; color: var(--g800); font-size: 1.1rem; }
+.seg { display: inline-flex; background: #eceeec; border-radius: 999px; padding: 3px; flex: none; }
+.seg button { border: 0; background: transparent; border-radius: 999px; padding: 8px 16px; font-weight: 600; font-size: .92rem; color: var(--ink); }
+.seg button.on { background: var(--g700); color: #fff; }
+.set-card { background: #fff; border-radius: 20px; padding: 16px; margin-bottom: 12px; box-shadow: var(--shadow); }
+.set-pick { display: flex; align-items: center; gap: 12px; padding: 12px 4px; border-bottom: 1px solid var(--line); }
+.set-pick:last-child { border-bottom: 0; }
+.set-pick .tick { margin-left: auto; color: var(--g700); }
+.set-pick.off { color: var(--muted); }
+.set-switch { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.set-switch:last-of-type { border-bottom: 0; }
+.set-foot { display: flex; align-items: center; gap: 14px; margin-top: 18px; border-radius: 20px; overflow: hidden; padding: 20px 18px; position: relative;
+  background: linear-gradient(90deg, #e9f6e3 0%, #e9f6e3 45%, #cfeab9 100%); border: 1px solid #d5ecc9; font-weight: 700; color: var(--g900); }
+.set-foot .sprout { flex: none; font-size: 1.5rem; color: var(--g700); padding-right: 14px; border-right: 2px solid var(--g200); }
+.set-foot svg { position: absolute; right: 0; bottom: 0; height: 100%; width: 48%; pointer-events: none; }
+.set-foot span { position: relative; z-index: 1; }
+.about-mark { width: 84px; height: 84px; margin: 6px auto 8px; display: block; }
+
+/* SoilScan status dot on the header gear */
+#btn-settings { position: relative; }
+.ss-dot { position: absolute; top: 2px; right: 2px; width: 11px; height: 11px; border-radius: 50%; border: 2px solid #fff; }
+.ss-dot.ok { background: #1fb141; }
+.ss-dot.bad { background: #d62828; }
+
+/* ===== Dark theme (Bootstrap handles forms, tables, dropdowns through data-bs-theme) ===== */
+html[data-theme="dark"] { color-scheme: dark;
+  --bg: #0d1511; --ink: #e5eee7; --muted: #9db0a3; --line: #243429;
+  --g100: #1c2e22; --g50: #16241b; --g200: #2d4b36; --shadow: 0 4px 16px rgba(0, 0, 0, .45); }
+html[data-theme="dark"] body { background: var(--bg); color: var(--ink); }
+html[data-theme="dark"] a { color: #7fd48a; }
+html[data-theme="dark"] .card-custom, html[data-theme="dark"] .tile, html[data-theme="dark"] .stat,
+html[data-theme="dark"] .farm-item, html[data-theme="dark"] .area-card, html[data-theme="dark"] .sensor-list,
+html[data-theme="dark"] .read-btn, html[data-theme="dark"] .result-card, html[data-theme="dark"] .bottom-nav,
+html[data-theme="dark"] .set-row, html[data-theme="dark"] .set-card, html[data-theme="dark"] .set-back,
+html[data-theme="dark"] .crop-pill .lf, html[data-theme="dark"] .gps-row .ic, html[data-theme="dark"] .table-stack tr {
+  background: #16231b; color: var(--ink); }
+html[data-theme="dark"] .metric, html[data-theme="dark"] .score-box, html[data-theme="dark"] .reco { background: #1b2c21; color: var(--ink); }
+html[data-theme="dark"] .seg { background: #24342a; }
+html[data-theme="dark"] .seg button { color: var(--ink); }
+html[data-theme="dark"] .seg button.on { background: var(--g600); color: #fff; }
+html[data-theme="dark"] .set-banner { background: #1c2e22; }
+html[data-theme="dark"] .set-banner h4, html[data-theme="dark"] .set-banner .gear, html[data-theme="dark"] .set-ic, html[data-theme="dark"] .set-chev { color: #8fe08a; }
+html[data-theme="dark"] .set-foot { background: linear-gradient(90deg, #17261c, #20402a); border-color: #2d4b36; color: #bfe9bf; }
+html[data-theme="dark"] .text-muted { color: var(--muted) !important; }
+html[data-theme="dark"] .table-light, html[data-theme="dark"] .table-light th { background: #1b2c21 !important; color: var(--ink) !important; }
+html[data-theme="dark"] .list-group-item { background: #16231b; color: var(--ink); border-color: var(--line); }
+html[data-theme="dark"] .tile .tile-ic { background: #1f3326; }

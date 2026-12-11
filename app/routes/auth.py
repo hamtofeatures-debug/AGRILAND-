@@ -113,7 +113,10 @@ def google_login():
 @login_required
 def logout():
     from app.models.chat import ChatSession
-    ChatSession.query.filter_by(user_id=current_user.id, is_temporary=True).delete()
+    from app.services import spora_media
+    for chat in ChatSession.query.filter_by(user_id=current_user.id, is_temporary=True).all():
+        spora_media.purge_session_files(chat)
+        db.session.delete(chat)          # also removes its messages and attachment rows
     db.session.commit()
     session.clear()
     logout_user()      # after clear(): it must set the flag that deletes the remember-me cookie

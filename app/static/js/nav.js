@@ -21,7 +21,6 @@
             }, 120);
         }
         window.scrollTo(0, 0);
-        document.dispatchEvent(new CustomEvent('agriland:view', { detail: { name: name } }));
     }
 
     document.addEventListener('DOMContentLoaded', function () {
@@ -31,24 +30,13 @@
             var v = el.getAttribute('data-view');
             if (!v) return;
             e.preventDefault();
-            showView(v);
-            if (v === 'reports' && window.AgrilandShowView) {
-                /* extras may load reports */
-            }
-            if (v === 'admin' && window.AgrilandLoadAdmin) window.AgrilandLoadAdmin();
-            if (v === 'profile' || v === 'reports') {
-                // extras.js also hooks AgrilandShowView
-            }
-            if (typeof window.AgrilandShowView === 'function' && window.AgrilandShowView !== showView) {
-                // call chained handlers if present
-            }
+            // AgrilandShowView is wrapped by extras.js / flow.js so each screen loads its own data
+            (window.AgrilandShowView || showView)(v);
         });
 
         window.AgrilandShowView = function (name) {
             showView(name);
             if (name === 'reports' && window._agrilandLoadReports) window._agrilandLoadReports();
-            if (name === 'investment' && window._agrilandLoadInvestment) window._agrilandLoadInvestment();
-            if (name === 'climate' && window._agrilandLoadClimate) window._agrilandLoadClimate();
             if (name === 'profile' && window._agrilandLoadProfile) window._agrilandLoadProfile();
             if (name === 'admin' && window.AgrilandLoadAdmin) window.AgrilandLoadAdmin();
         };

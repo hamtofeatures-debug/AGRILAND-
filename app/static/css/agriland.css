@@ -220,20 +220,3 @@ img, canvas, svg { max-width: 100%; }
 }
 @media print { .app-bar, .bottom-nav, .no-print { display: none !important; } body { background: #fff !important; padding-bottom: 0 !important; } }
 .st.na { background: #aab4ac; }
-
-
-/* ---- workflow step bar ---- */
-.wf-strip { margin-bottom: .75rem; }
-.wf-chips { display: flex; gap: 6px; overflow-x: auto; padding: 2px 2px 6px; scrollbar-width: thin; }
-.wf-chip { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 5px; border: 1px solid #ced4da; background: #f8f9fa;
-  color: #495057; border-radius: 999px; padding: 4px 10px 4px 5px; font-size: .78rem; line-height: 1.2; white-space: nowrap; }
-.wf-chip .wf-n { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; border-radius: 50%;
-  background: #dee2e6; color: #495057; font-weight: 600; font-size: .72rem; }
-.wf-chip.wf-done { border-color: #52b788; background: #e9f7ef; color: #1b4332; }
-.wf-chip.wf-done .wf-n { background: #2d6a4f; color: #fff; }
-.wf-chip.wf-attention { border-color: #f5a524; background: #fff7e6; color: #664d03; }
-.wf-chip.wf-attention .wf-n { background: #f5a524; color: #fff; }
-.wf-chip.wf-active { border: 2px solid #2d6a4f; background: #fff; color: #1b4332; font-weight: 600; box-shadow: 0 0 0 3px rgba(45,106,79,.15); }
-.wf-chip.wf-active .wf-n { background: #2d6a4f; color: #fff; }
-.wf-chip.wf-locked { opacity: .6; border-style: dashed; }
-.wf-hint { min-height: 1.2em; }

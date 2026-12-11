@@ -1,7 +1,6 @@
 from conftest import GOOD_SOIL, make_plot
 
-PLOT_GETS = ['', '/soil', '/passport', '/passport.pdf', '/enterprise', '/sampling-points', '/climate',
-             '/workflow', '/investment', '/assessments']
+PLOT_GETS = ['', '/soil', '/passport', '/passport.pdf', '/enterprise', '/sampling-points', '/climate']
 
 
 def test_user_cannot_read_anothers_parcel(alice, bob):
@@ -16,8 +15,6 @@ def test_user_cannot_write_to_anothers_parcel(alice, bob):
     assert bob.post(f'/api/plots/{pid}/soil', GOOD_SOIL).status_code == 404
     assert bob.post(f'/api/plots/{pid}/assess', {'crop': 'Maize'}).status_code == 404
     assert bob.post(f'/api/plots/{pid}/enterprise', {}).status_code == 404
-    assert bob.post(f'/api/plots/{pid}/investment', {}).status_code == 404
-    assert bob.post(f'/api/plots/{pid}/climate/auto').status_code == 404
     assert bob.post(f'/api/plots/{pid}/sampling-points/plan', {'count': 5}).status_code == 404
     assert bob.post(f'/api/plots/{pid}/climate', {'avg_temp_c': 20}).status_code == 404
 

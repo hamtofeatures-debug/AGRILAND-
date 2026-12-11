@@ -44,7 +44,6 @@ Just start the new version. Alembic upgrades the old database in place (`migrati
 
 * adds `plots.user_id`, `devices.owner_id`, `users.session_version` and any other missing columns;
 * **deletes soil readings that were flagged simulated/demo** and drops that column;
-* **moves finance figures out of assessments into the new Investment step** (labelled UGX, which is what they always were) and gives every existing parcel a parcel code;
 * clears made-up device / "Factory Calibrated" claims on manual and lab readings;
 * **removes every stored password** (`users.password_hash` is dropped) and adds `users.google_sub`. Existing people keep their parcels: they just sign in with the Google account that has the same email, which links the two;
 * **disables the default admin accounts of older versions** (`admin@agriland.app`, `admin@agriland.local`, `admin@agriland.ug`) unless that address is your `ADMIN_EMAIL`.
@@ -94,48 +93,17 @@ It follows the same rules as the Master Package: **nothing is ever guessed**. If
 * `CLIMATE_AUTOFILL=0` switches it off. "Rainy month" means at least 50 mm.
 * Check the connection from the server: `python -c "from app import create_app; from app.services.climate import fetch_power_climatology as f; create_app(); print(f(2.77, 32.30))"`.
 
-## SPORA, the farm assistant (local, no external AI)
-
-SPORA answers on the server with its own rules. Nothing is sent to an outside AI service, so it works offline from the internet and costs nothing per question.
-
-* **Understands whole words**, not fragments ("elephant" is not "ph", "training" is not "rain"), tolerates crop typos ("casava"), and remembers the conversation: "Is land good for rice?" then "and for cassava?" works.
-* **Knows your parcel**: the workflow step, soil (with how many readings are verified), climate and its source, saved assessments, investment, enterprise plan and your devices. It quotes real numbers and says "not available" instead of inventing any.
-* **Judges any crop live** on your soil and rainfall with the same engine as the Suitability screen (`evaluate_suitability`), so SPORA and the app never disagree. "Which crop is best?" ranks all crops.
-* **Honest about data**: it says when readings are not verified, when rainfall is a regional average, and when crop ranges are unreviewed.
-* **Safe**: it never gives amounts for lime, fertiliser, seed or sprays, never names chemicals, and sends pest and disease questions to the extension officer. It cannot see photos and says so.
-* **Feedback**: a 👍/👎 under every answer. *Admin* gets `GET /api/admin/spora/stats`: counts only (answers, share not understood, thumbs by topic). Chat text is never exposed.
-* Code: `app/services/spora_ai.py` (answers), `spora_text.py` (matching), `spora_knowledge.py` (fixed facts); `tests/test_spora.py` has about 150 question-to-topic cases, grounding, follow-up, safety and suggestion-chip checks.
-* Not included: local languages (Acholi, Luganda) and voice. Those need either a translation service or a lot of reviewed vocabulary.
-
-## The workflow (same chronological order as the Master Package)
-
-Every parcel moves through nine steps, shown as a step bar on each screen and on the home page (green = done, amber = done with a caveat, outlined = your next step, dashed = needs an earlier step):
-
-| # | Step | Done when |
-|---|---|---|
-| 1 | **Map boundary** | the parcel is drawn and saved (with district, sub-county, parish, village); it gets a parcel code like `P-GULU-3F9A` and a reference `AGR-GUL-1B2C3D` |
-| 2 | **Sampling plan** | sampling points are planned on the map |
-| 3 | **Soil survey** | readings exist with pH, moisture, texture and at least two of N, P, K (SoilScan over Wi-Fi, or typed) |
-| 4 | **Soil quality check** | every reading is verified automatically (amber if some are not: results are flagged, nothing is blocked) |
-| 5 | **Climate** | rainfall known: filled from the location, or entered |
-| 6 | **Suitability** | an FAO assessment for a crop has been run (needs step 3) |
-| 7 | **Enterprise** | the farm enterprise plan is saved (needs step 6) |
-| 8 | **Investment** | cost, revenue, ROI, payback and a recommendation are calculated for an assessed crop (needs step 6) |
-| 9 | **Passport** | all of 6 to 8 are done; the PDF passport can be downloaded at any time and lists what is still missing |
-
-Statuses are computed from the parcel's real data on every request (nothing is stored), so the bar can never go stale. The server enforces the dependencies: no suitability without soil data, no enterprise or investment without a suitability assessment.
-
-**Investment** is its own step, as in the Master Package. Figures are benchmark estimates in **UGX** (there is no currency conversion, so no currency picker). The recommendation uses the Master Package's rule of thumb: *Invest* if ROI is at least 25 % and payback is within 3 years, *Do not invest* if ROI is zero or negative or the land is class N, otherwise *Proceed with caution*.
-
-## Farmer flow
+## Farmer flow (same order as the Master Package)
 
 1. **Continue with Google** (this creates the account the first time)
-2. **Map** the parcel and fill in its location; climate is fetched automatically; **plan sampling points**
-3. **SoilScan** (optional): register your device and copy its key
-4. **Soil**: pick a point, tap *Connect SoilScan* and press the device button (or type a reading: it is used but marked not verified)
-5. **Climate**: check or correct rainfall and temperature
-6. **Suitability**: choose a crop
-7. **Enterprise**, then **Investment**, then **Passport** (PDF)
+2. **Map** the parcel (corners or GPS, name, sub-county). When you tap *Save parcel* the **Sampling plan opens automatically**
+3. **Sampling plan**: *Generate grid plan*, then for each point *Record reading* (SoilScan over Wi-Fi, or typed by hand with a GPS location check), or *Soil details* to type what you know for the whole parcel (empty boxes stay "Not available"; typed values are marked not verified)
+4. **Suitability**: needs pH, moisture, texture and at least two of N/P/K; shows the factor checklist, score, limiting factors and the other crops assessed
+5. **Enterprise** plan
+6. **Investment**: cost, revenue, profit chart, ROI, payback and the Invest / Proceed with caution / Do not invest rule
+7. **Passport**: verified stamp, QR code to the PDF, share, assessment history. **Reports** lists one card per parcel; tapping a farm on Home opens its **parcel** screen with a tile for every step
+
+Scan (SoilScan registration) is available at any time from the bottom bar.
 
 ## Development
 
@@ -147,3 +115,47 @@ flask db upgrade
 ```
 
 Benchmark values live in `app/data/suitability_thresholds.json` (rating thresholds), `CROP_REQUIREMENTS` in `app/services/suitability_engine.py` and `CROP_BENCHMARKS` in `app/services/financial_engine.py`. Review them with local extension officers and current market prices before relying on the output.
+
+## SPORA photos and videos
+
+The **+** in SPORA's message box attaches up to 4 photos or videos (camera, gallery or video). Photos are shrunk and saved as JPEG on the phone before upload; the server checks the real file type (JPEG/PNG/WebP photos, MP4/MOV/WebM videos), stores files outside the web root under `instance/spora_uploads/<user>/` and serves them only to their owner at `/media/spora/<id>`. Deleting a chat, or logging out of a temporary chat, deletes its files. SPORA cannot look inside pictures yet; it says so and asks the farmer to describe what they see.
+
+Settings (environment): `SPORA_MAX_IMAGE_MB` (10), `SPORA_MAX_VIDEO_MB` (25), `SPORA_MAX_STORED_ATTACHMENTS` (200 per user), `SPORA_UPLOAD_DIR`. If you run behind nginx, allow request bodies of at least the video limit (`client_max_body_size 30m;`). Run `flask db upgrade` once (migration 0006).
+
+## SPORA is connected to the whole journey
+
+SPORA reads the farmer's own data (parcel, soil and how far to trust it, rainfall, sampling progress, suitability, enterprise, investment) and works out the next step of the journey. With no parcel open it talks about the newest one. Answers quote the real numbers (for example the ROI and cost of the last calculation) and never invent any. Under an answer, buttons open the matching screen (sampling plan, suitability, enterprise, investment, passport). In the other direction, the parcel, sampling, investment and results screens have an **Ask SPORA** button that opens SPORA with the question already sent. The globe icon is used for SPORA on the Home tile and the floating button.
+
+## SPORA's AI brain (from the Spora AI starter project)
+
+SPORA can answer with **Google Gemini** (photos too) and fall back to **Groq** (text only). Set `GEMINI_API_KEY` (and optionally `GROQ_API_KEY` + `GROQ_MODEL`) in the environment, set `GEMINI_MODEL` to a model your Google AI Studio project can use, run `flask db upgrade` (migration 0007) and install `requirements.txt`. With no key, or if a provider fails, SPORA keeps answering from its built-in knowledge, so farmers are never left without an answer.
+
+How the starter was adapted: it used a shared demo user, a separate SQLite file, no login, no CSRF and no limits. Here the AI sits behind AGRILAND's login and CSRF, chats are stored in the existing database, each farmer is capped (`SPORA_AI_PER_MINUTE`, `SPORA_AI_DAILY_LIMIT`), keys never reach the browser, and provider errors are logged on the server but never shown to the farmer.
+
+What the provider receives: the question, the last 12 messages of the chat, photos attached to that message (Gemini only), and a short summary of the farmer's own data (area, sub-county/region, soil values and whether they are verified, rainfall, suitability, enterprise, investment). It does **not** receive the parcel name, map coordinates, name or e-mail. SPORA shows the farmer a note saying an AI service is used. Review Google's and Groq's current data-use terms for your plan before going live: free tiers may use submitted content to improve their models, and quotas and model names change.
+
+Not brought over: the starter's specialist pages (Crop Doctor, Market Intelligence, Weather and so on) are placeholder cards with no data behind them, so they are not in the app. Photo questions already work as a Crop Doctor through the **+** button.
+
+## SPORA chats
+
+A chat is saved only when the first message is sent: opening SPORA, tapping **New chat** or **Temporary chat** saves nothing, and empty chats left by older versions are removed automatically. In the menu every chat has a trash button, and **Delete all chats** removes everything. Deleting a chat also deletes the photos and videos in it. Temporary chats are removed when you log out.
+
+## Settings and deleting parcels
+
+The gear in the top-right of the app bar opens **Settings** (separate from Profile): Theme Mode (Light/Dark, remembered on the phone), Language (English only for now), Notifications (show reminders on Profile; notify when offline saves are synced), Location (pre-fills country and district for new parcels), Privacy (what is kept, how SPORA answers, delete all SPORA chats) and About (version from `APP_VERSION`, default 1.0.0). These preferences are stored on the device only.
+
+**Delete a parcel** from its parcel screen (*Delete this parcel*) or from a Reports card (*Delete*). It asks first, then removes the parcel with its sampling points, soil readings, climate, crop results, enterprise plan and investment (`DELETE /api/plots/<id>`). Only the owner can delete; administrators can read other farmers' parcels but not delete them. SPORA chats about the parcel are kept and simply stop pointing at it.
+
+## SoilScan in Settings (Bluetooth, USB, Wi-Fi)
+
+**Settings > SoilScan** holds everything about the device, using the Master Package's own wording: connection status with the calibration badge, *Connect by Bluetooth* / *Connect by USB*, a *Test connection* that reads one sample without saving, the four *How to connect* steps, *Register a device* (the key is shown once), *Your devices* cards with the calibration messages, the connectivity modes table, the firmware `SETTINGS` block filled with your serial, server address and new key, preferences (default connection, measurement mode, "Save automatically after Read all"), troubleshooting, *Forget device*, and for administrators *Calibrate this device*.
+
+There is **one live connection** for the whole app. It stays open while you move between screens; a reload or logout drops it. A green or red dot on the header gear shows connected or needs attention. The **Soil screen** shows a chip such as `SCAN-0001 · Bluetooth · Calibrated`, the *Read all four* grid (pH, EC, NPK, Moisture; a value is accepted only when three reads agree), the GPS point and distance, and *Save Reading*. Typed entry stays below as the fallback and is always *not verified*. The admin calibration wizard uses the same connection.
+
+Right after connecting, the app sends the serial and the calibration token the device reports to `POST /api/devices/link-check`. A serial that is not registered to you, or is registered to someone else, is disconnected with a clear message. An uncalibrated or expired device stays connected (so an administrator can calibrate it), is flagged red, and its readings are refused (`device_not_calibrated`). The farmer is alerted when the calibration of one of their SoilScans is about to expire or has expired.
+
+**Verification of relayed readings.** A reading relayed over Bluetooth/USB with a matching calibration token, in range and within 50 m of the planned point, is *Verified* (Master Package rule), and its note says it was relayed by the phone. This is weaker evidence than the SoilScan's own upload over Wi-Fi, because the server cannot prove the numbers came from the probe. Set `SOILSCAN_RELAY_VERIFY=off` for the strict rule (only the Wi-Fi/device-key upload can be Verified). `REQUIRE_CALIBRATION=0` still switches the calibration check off for development.
+
+iPhone cannot use Bluetooth or USB from Safari: the buttons are disabled with "Not supported on iPhone: use Wi-Fi mode." Bluetooth, USB and GPS need HTTPS (or localhost) and Chrome or Edge. Not tested here: a real SoilScan on Android Chrome over HTTPS.
+
+While SPORA is working on an answer, the chat shows a small animation: a few tiny dots in a line organise themselves into SPORA's globe, join up, then loosen back into a line, until the answer is displayed. People who ask their phone for reduced motion get the finished globe, still.
