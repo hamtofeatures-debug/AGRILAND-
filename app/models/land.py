@@ -12,11 +12,7 @@ class Plot(db.Model):
     country = db.Column(db.String(100), default='')
     region = db.Column(db.String(100), default='')      # e.g. District / State
     subregion = db.Column(db.String(100), default='')   # e.g. Sub-county / County
-    parish = db.Column(db.String(100), default='')
-    village = db.Column(db.String(100), default='')
     purpose = db.Column(db.String(120), default='Agricultural investment')
-    parcel_code = db.Column(db.String(30), unique=True, index=True)   # e.g. P-GULU-3F9A
-    assessment_ref = db.Column(db.String(30))                         # e.g. AGR-GUL-1B2C3D
 
     geometry = db.Column(db.Text)           # GeoJSON geometry
     center_lat = db.Column(db.Float)

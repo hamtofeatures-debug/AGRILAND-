@@ -1,6 +1,6 @@
 import os
 
-from flask import Flask, jsonify, request
+from flask import Flask, Request, jsonify, request
 from flask_login import LoginManager
 from flask_migrate import Migrate
 from flask_sqlalchemy import SQLAlchemy
@@ -13,8 +13,23 @@ login_manager = LoginManager()
 login_manager.login_view = None  # API returns 401 JSON instead of redirecting
 
 
+class AgrilandRequest(Request):
+    """Every request body is capped at MAX_CONTENT_LENGTH (1 MB), except the SPORA photo / video upload,
+    which may carry a photo or a short video."""
+
+    @property
+    def max_content_length(self):
+        if self.method == 'POST' and self.path == '/api/spora/attachments':
+            from flask import current_app
+            cfg = current_app.config
+            return max(cfg['SPORA_MAX_IMAGE_BYTES'], cfg['SPORA_MAX_VIDEO_BYTES']) + 256 * 1024
+        from flask import current_app
+        return current_app.config.get('MAX_CONTENT_LENGTH')
+
+
 def create_app(config_class=Config):
     app = Flask(__name__)
+    app.request_class = AgrilandRequest
     app.config.from_object(config_class)
     os.makedirs(app.instance_path, exist_ok=True)
 

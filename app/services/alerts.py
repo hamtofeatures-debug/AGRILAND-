@@ -10,10 +10,11 @@ def build_alerts(user):
     if not user or not getattr(user, 'is_authenticated', False):
         return alerts
 
+    alerts.extend(_device_alerts(user))
     plots = plots_query_for_user().order_by(Plot.created_at.desc()).limit(20).all()
     if not plots:
-        return [{'level': 'info', 'icon': 'fa-location-dot',
-                 'text': 'Map your first parcel to start soil testing.', 'url': '#map'}]
+        return alerts + [{'level': 'info', 'icon': 'fa-location-dot',
+                          'text': 'Map your first parcel to start soil testing.', 'url': '#map'}]
 
     for p in plots[:5]:
         soil = latest_usable_soil(p.id)
@@ -31,3 +32,22 @@ def build_alerts(user):
                            'text': f'“{p.name}” is class {assess.suitability_class} for {assess.crop}.',
                            'url': '#assess'})
     return alerts[:8]
+
+
+def _device_alerts(user):
+    """Calibration of the farmer's own SoilScans: a reading is only accepted from a calibrated device."""
+    from app.models.sampling import Device
+    from app.services import calibration as calsvc
+    out = []
+    for dev in Device.query.filter_by(owner_id=user.id, status='Active').all():
+        st = calsvc.device_state(dev)
+        if st['state'] == 'Expires soon':
+            out.append({'level': 'warning', 'icon': 'fa-microchip', 'url': '#setsoilscan',
+                        'text': f'Calibration of SoilScan {dev.device_code} expires in {st["days_left"]} day(s). Ask an administrator to recalibrate it.'})
+        elif st['state'] == 'Expired':
+            out.append({'level': 'danger', 'icon': 'fa-microchip', 'url': '#setsoilscan',
+                        'text': f'SoilScan {dev.device_code} is out of calibration: its readings are refused until it is recalibrated.'})
+        elif st['state'] == 'Not calibrated':
+            out.append({'level': 'warning', 'icon': 'fa-microchip', 'url': '#setsoilscan',
+                        'text': f'SoilScan {dev.device_code} has not been calibrated yet: its readings are refused until it is.'})
+    return out

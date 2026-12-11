@@ -58,6 +58,7 @@ class Config:
     DEFAULT_REGION_NAME = os.environ.get('DEFAULT_REGION_NAME', 'Gulu District, Uganda')
 
     APP_NAME = 'AGRILAND'
+    APP_VERSION = os.environ.get('APP_VERSION', '1.0.0')
     APP_TAGLINE = 'Agricultural Land Mapping & Investment Decision Support'
 
     # Sign-in is Google-only. A Google account whose verified email is listed here becomes an admin
@@ -93,6 +94,29 @@ class Config:
     LOGIN_LIMIT = int(os.environ.get('LOGIN_LIMIT', 20))          # Google sign-in attempts ...
     LOGIN_WINDOW = int(os.environ.get('LOGIN_WINDOW', 900))       # ... per 15 minutes per IP
     SPORA_LIMIT = int(os.environ.get('SPORA_LIMIT', 30))          # messages per minute per user
+    # A reading relayed by the phone from a calibrated, registered SoilScan over Bluetooth/USB can be 'Verified'
+    # (the Master Package rule). Set SOILSCAN_RELAY_VERIFY=off for the strict rule: only the device's own
+    # authenticated upload (Wi-Fi + device key) can ever be Verified.
+    SOILSCAN_RELAY_VERIFY = os.environ.get('SOILSCAN_RELAY_VERIFY', 'on').lower() != 'off'
+
+    # SPORA's AI brain (keys stay on the server). With no key set SPORA uses its built-in knowledge only.
+    SPORA_AI_ENABLED = os.environ.get('SPORA_AI_ENABLED', 'true').lower() != 'false'
+    GEMINI_API_KEY = os.environ.get('GEMINI_API_KEY', '')
+    GEMINI_MODEL = os.environ.get('GEMINI_MODEL', 'gemini-2.5-flash')
+    GROQ_API_KEY = os.environ.get('GROQ_API_KEY', '')
+    GROQ_MODEL = os.environ.get('GROQ_MODEL', '')
+    SPORA_FALLBACK_ENABLED = os.environ.get('SPORA_FALLBACK_ENABLED', 'true').lower() != 'false'
+    SPORA_AI_TIMEOUT = float(os.environ.get('SPORA_AI_TIMEOUT', 20))                 # seconds per provider call
+    SPORA_AI_MAX_TOKENS = int(os.environ.get('SPORA_AI_MAX_TOKENS', 900))
+    SPORA_AI_PER_MINUTE = int(os.environ.get('SPORA_AI_PER_MINUTE', 10))             # AI answers per user per minute
+    SPORA_AI_DAILY_LIMIT = int(os.environ.get('SPORA_AI_DAILY_LIMIT', 100))          # AI answers per user per day
+
+    # Photos and videos farmers attach in SPORA (stored on disk, served only to their owner)
+    SPORA_UPLOAD_DIR = os.environ.get('SPORA_UPLOAD_DIR') or os.path.join(INSTANCE_DIR, 'spora_uploads')
+    SPORA_MAX_IMAGE_BYTES = int(os.environ.get('SPORA_MAX_IMAGE_MB', 10)) * 1024 * 1024
+    SPORA_MAX_VIDEO_BYTES = int(os.environ.get('SPORA_MAX_VIDEO_MB', 25)) * 1024 * 1024
+    SPORA_MAX_ATTACHMENTS = 4                                      # per message
+    SPORA_MAX_STORED_ATTACHMENTS = int(os.environ.get('SPORA_MAX_STORED_ATTACHMENTS', 200))   # per user
     TRUST_PROXY = _truthy('TRUST_PROXY')                          # set behind nginx/Render/Heroku
 
     # Run Alembic migrations automatically at start-up

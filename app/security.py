@@ -239,7 +239,7 @@ def init_security_headers(app):
         resp.headers.setdefault('X-Content-Type-Options', 'nosniff')
         resp.headers.setdefault('X-Frame-Options', 'DENY')
         resp.headers.setdefault('Referrer-Policy', 'strict-origin-when-cross-origin')
-        resp.headers.setdefault('Permissions-Policy', 'camera=(self), geolocation=(self), microphone=()')
+        resp.headers.setdefault('Permissions-Policy', 'camera=(self), geolocation=(self), microphone=(self)')
         if resp.mimetype == 'text/html':
             resp.headers.setdefault('Content-Security-Policy',
                                     build_csp(bool(app.config.get('GOOGLE_CLIENT_ID'))))

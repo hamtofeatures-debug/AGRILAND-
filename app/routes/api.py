@@ -1,10 +1,11 @@
 import json
+import os
 
 from flask import Blueprint, current_app, jsonify, request, send_file
 from flask_login import current_user
 
 from app import db
-from app.models import Assessment, InvestmentScenario, Plot, SoilReading
+from app.models import Assessment, Plot, SoilReading
 from app.models.sampling import Device, SamplingPoint
 from app.security import (CURRENCIES, admin_required, clean_text, client_ip, csrf_guard,
                           generate_device_key, get_owned_plot, get_owned_point, json_error, latest_usable_soil, limiter,
@@ -15,10 +16,7 @@ from app.services.area_calculator import calculate_polygon_metrics
 from app.services.audit import log_action
 from app.services import calibration as calsvc
 from app.services import climate as climatesvc
-from app.services import workflow as workflowsvc
-from app.services.ids import new_codes
-from app.services.financial_engine import (CURRENCY, INVEST_MAX_PAYBACK_YEARS, INVEST_MIN_ROI,
-                                           calculate_investment, recommendation)
+from app.services.financial_engine import calculate_investment
 from app.services.geo_utils import gps_assessment, valid_fix
 from app.services.verification import auto_verify
 from app.services.suitability_engine import (CROP_REQUIREMENTS, attach_config_meta,
@@ -65,7 +63,6 @@ def list_plots():
     return jsonify([{
         'id': p.id, 'name': p.name, 'owner_name': p.owner_name,
         'country': p.country, 'region': p.region, 'subregion': p.subregion,
-        'parish': p.parish, 'village': p.village, 'parcel_code': p.parcel_code, 'assessment_ref': p.assessment_ref,
         'area_ha': p.area_ha, 'area_acres': p.area_acres,
         'perimeter_m': p.perimeter_m, 'status': p.status, 'created_at': _iso(p.created_at),
     } for p in plots])
@@ -94,18 +91,12 @@ def save_plot():
         country=clean_text(data.get('country'), 100),
         region=clean_text(data.get('region'), 100),
         subregion=clean_text(data.get('subregion'), 100),
-        parish=clean_text(data.get('parish'), 100),
-        village=clean_text(data.get('village'), 100),
         purpose=clean_text(data.get('purpose'), 120, 'Agricultural investment'),
         geometry=json.dumps(geom),
         center_lat=sum(lats) / len(lats),
         center_lng=sum(lngs) / len(lngs),
         area_ha=metrics['hectares'], area_acres=metrics['acres'], perimeter_m=metrics['perimeter'],
     )
-    for _ in range(5):                                   # human-readable codes, unique
-        plot.parcel_code, plot.assessment_ref = new_codes(plot.region or plot.country)
-        if not Plot.query.filter_by(parcel_code=plot.parcel_code).first():
-            break
     db.session.add(plot)
     db.session.commit()
 
@@ -117,7 +108,6 @@ def save_plot():
         db.session.rollback()
         status, crow, cmsg = 'unavailable', None, 'The climate lookup failed. Try "Fill from location" later.'
     return jsonify({'success': True, 'plot_id': plot.id, 'area_ha': plot.area_ha,
-                    'parcel_code': plot.parcel_code, 'assessment_ref': plot.assessment_ref,
                     'climate_status': status, 'climate_message': cmsg,
                     'climate': climatesvc.climate_json(crow)})
 
@@ -131,8 +121,6 @@ def get_plot(plot_id):
     return jsonify({
         'id': plot.id, 'name': plot.name, 'owner_name': plot.owner_name,
         'country': plot.country, 'region': plot.region, 'subregion': plot.subregion,
-        'parish': plot.parish, 'village': plot.village, 'parcel_code': plot.parcel_code,
-        'assessment_ref': plot.assessment_ref, 'purpose': plot.purpose,
         'geometry': json.loads(plot.geometry) if plot.geometry else None,
         'area_ha': plot.area_ha, 'area_acres': plot.area_acres, 'perimeter_m': plot.perimeter_m,
         'center_lat': plot.center_lat, 'center_lng': plot.center_lng,
@@ -141,6 +129,9 @@ def get_plot(plot_id):
             'potassium': soil.potassium, 'moisture': soil.moisture,
             'organic_matter': soil.organic_matter, 'texture': soil.texture,
             'soil_depth_cm': soil.soil_depth_cm, 'drainage': soil.drainage, 'source': soil.source,
+            'quality_status': soil.quality_status, 'readings_used': soil.readings_used,
+            'readings_validated': soil.readings_validated, 'points_used': soil.points_used,
+            'points_planned': soil.points_planned,
         } if soil else None,
     })
 
@@ -205,15 +196,33 @@ def save_soil(plot_id):
                           'or choose Manual entry.')
 
     dstate = calsvc.device_state(device) if device else None
+
+    # A reading the phone relayed from a connected SoilScan (Bluetooth / USB) carries the calibration token
+    # the device reported. The server checks it against a certified, unexpired calibration; a device that
+    # fails the check has its readings refused. Without a token the old rule applies: typed or relayed
+    # readings are used but never verified.
+    token = clean_text((body or {}).get('calibration_token'), 16).lower()
+    relayed = bool(token and device and cleaned['connection_source'] in ('Bluetooth', 'USB')
+                   and mode in ('Direct Probe', 'Prepared Solution'))
+    relay_cal = None
+    if relayed:
+        cal_ok, reason, relay_cal = calsvc.check_device_token(device, token)
+        if not cal_ok:
+            return json_error(422, 'device_not_calibrated', reason)
+
     geo = (gps_assessment(point, cleaned.get('gps_lat'), cleaned.get('gps_lng'), cleaned.get('gps_accuracy_m'))
            if point else {'distance_m': None, 'notes': [], 'downgrade': False, 'no_point': True})
-    outcome = auto_verify(cleaned, via_device_api=False, calibrated=bool(dstate and dstate['ok']), geo=geo)
+    via_api = bool(relayed and current_app.config.get('SOILSCAN_RELAY_VERIFY', True))
+    outcome = auto_verify(cleaned, via_device_api=via_api,
+                          calibrated=bool(relayed or (dstate and dstate['ok'])), geo=geo)
+    if relayed and outcome['verified']:
+        outcome['notes'] += f' Relayed from the SoilScan over {cleaned["connection_source"]} by the phone.'
 
     reading = SoilReading(
         plot_id=plot.id, sampling_point_id=point.id if point else None, **cleaned,
         device_id=device.device_code if device else None,
         calibration_status=dstate['state'] if dstate else None,
-        calibration_id=dstate['calibration'].id if dstate and dstate['ok'] else None,
+        calibration_id=(relay_cal.id if relay_cal else (dstate['calibration'].id if dstate and dstate['ok'] else None)),
         quality_status=outcome['status'], verification_notes=outcome['notes'],
         distance_to_point_m=geo['distance_m'],
         source=f'{mode} (device {device.device_code})' if device else mode,
@@ -253,7 +262,6 @@ def verify_soil_reading(reading_id):
 
 @api_bp.route('/plots/<int:plot_id>/assess', methods=['POST'])
 def assess(plot_id):
-    """Stage 6: FAO suitability of the parcel for one crop. (Costs and ROI are stage 8: /investment.)"""
     plot, err = get_owned_plot(plot_id)
     if err:
         return err
@@ -261,6 +269,12 @@ def assess(plot_id):
     crop = validate_crop(data.get('crop'), CROP_REQUIREMENTS)
     if not crop:
         return json_error(400, 'invalid', 'Unknown crop.')
+    currency = validate_currency(data.get('currency'))
+    if not currency:
+        return json_error(400, 'invalid', 'Unsupported currency. Use one of: ' + ', '.join(sorted(CURRENCIES)))
+    if not plot.area_ha or plot.area_ha <= 0:
+        return json_error(400, 'invalid', 'Parcel has no area.')
+
     soil = latest_usable_soil(plot_id)
     missing = missing_soil_inputs(soil)
     if missing:
@@ -269,13 +283,19 @@ def assess(plot_id):
 
     climate = climatesvc.ensure_climate(plot)     # tries the parcel location once if rainfall is still unknown
     suit = attach_config_meta(evaluate_suitability(crop, soil, climate))
+    finance = calculate_investment(crop, plot.area_ha, suit['suitability_class'], currency)
 
     assessment = Assessment(
         plot_id=plot_id, crop=crop,
         suitability_class=suit['suitability_class'], score=suit['score'],
         limiting_qualities=json.dumps(suit.get('qualities')),
-        recommendations=suit.get('recommendations'),
-        report_json=json.dumps({'suitability': suit}), method=suit.get('method'),
+        recommendations=suit.get('recommendations'), currency=currency,
+        total_investment=finance.get('total_investment'),
+        projected_revenue=finance.get('projected_revenue'),
+        net_profit=finance.get('net_profit'), roi_percent=finance.get('roi_percent'),
+        payback_years=finance.get('payback_years'),
+        report_json=json.dumps({'suitability': suit, 'finance': finance}),
+        method=suit.get('method'),
     )
     db.session.add(assessment)
     db.session.commit()
@@ -292,108 +312,89 @@ def assess(plot_id):
     suit['climate'] = climatesvc.climate_json(climate)
     if climate is not None and climate.source == climatesvc.SOURCE_POWER and climate.avg_annual_rainfall_mm is not None:
         suit['climate_note'] = ('Rainfall comes from a regional long-term average (about 55 km grid), not measured on your '
-                                'parcel. If you know your local rainfall, enter it in the climate step.')
+                                'parcel. If you know your local rainfall, enter it in the climate card.')
     suit['points_used'] = soil.points_used
     suit['points_planned'] = soil.points_planned
     if suit.get('unreviewed_ranges'):
         suit['range_note'] = ('Rainfall / depth ranges for this crop are general values that have not been '
                               'reviewed yet. Check them with an extension officer.')
-    return jsonify({'success': True, 'assessment_id': assessment.id, 'suitability': suit,
-                    'next_step': 'enterprise'})
+
+    finance = dict(finance)
+    finance['currency'] = currency
+    finance['currency_note'] = f'Amounts in {currency} (set at assessment).'
+    finance['disclaimer'] = ('Indicative only. Costs, yields and ROI are benchmark estimates, '
+                             'not a loan appraisal. Confirm with local extension and current market prices.')
+    if suit['suitability_class'] == 'N' or (finance.get('roi_percent') or 0) < 0:
+        finance['warning'] = 'Not recommended on current soil data: improve the land or choose another crop.'
+    return jsonify({'success': True, 'assessment_id': assessment.id,
+                    'suitability': suit, 'finance': finance})
 
 
-@api_bp.route('/plots/<int:plot_id>/assessments')
+@api_bp.route('/plots/<int:plot_id>/assessments', methods=['GET'])
 def list_assessments(plot_id):
-    """Assessed crops of this parcel (newest per crop first): what the later steps can build on."""
+    """Assessment history of one parcel, newest first, with the suitability factors and the cost
+    breakdown that were stored when each one was run (used by the Results, Investment and Passport screens)."""
     plot, err = get_owned_plot(plot_id)
     if err:
         return err
-    rows = Assessment.query.filter_by(plot_id=plot.id).order_by(Assessment.created_at.desc(), Assessment.id.desc()).all()
-    seen, out = set(), []
+    rows = (Assessment.query.filter_by(plot_id=plot.id)
+            .order_by(Assessment.created_at.desc(), Assessment.id.desc()).limit(20).all())
+    out = []
     for a in rows:
-        if a.crop in seen:
-            continue
-        seen.add(a.crop)
-        out.append({'id': a.id, 'crop': a.crop, 'suitability_class': a.suitability_class, 'score': a.score,
-                    'created_at': _iso(a.created_at)})
+        try:
+            report = json.loads(a.report_json or '{}')
+        except ValueError:
+            report = {}
+        suit = report.get('suitability') or {}
+        fin = report.get('finance') or {}
+        out.append({
+            'id': a.id, 'crop': a.crop, 'suitability_class': a.suitability_class, 'score': a.score,
+            'qualities': suit.get('qualities') or {}, 'most_limiting': suit.get('most_limiting'),
+            'limiting_plain': plain_limiting_message(suit.get('most_limiting'), a.suitability_class)
+            if suit.get('most_limiting') else '',
+            'coverage': suit.get('coverage'), 'missing_factors': suit.get('missing_factors') or [],
+            'recommendations': a.recommendations, 'method': a.method,
+            'currency': a.currency, 'finance': {
+                'land_prep': fin.get('land_prep'), 'inputs': fin.get('inputs'),
+                'labour': fin.get('labour'), 'equipment': fin.get('equipment'),
+                'total_investment': a.total_investment, 'projected_revenue': a.projected_revenue,
+                'net_profit': a.net_profit, 'roi_percent': a.roi_percent, 'payback_years': a.payback_years,
+                'expected_yield_t': fin.get('expected_yield_t'), 'price_per_kg': fin.get('price_per_kg'),
+            },
+            'created_at': _iso(a.created_at),
+        })
     return jsonify({'success': True, 'assessments': out})
 
 
-# ---------------------------------------------------------------- investment (stage 8)
+@api_bp.route('/plots/<int:plot_id>', methods=['DELETE'])
+def delete_plot(plot_id):
+    """Delete a parcel and everything that belongs to it. Only the owner can do this (an administrator may
+    read other farmers' parcels but never deletes them)."""
+    from app.models.chat import ChatSession
+    from app.models.enterprise import EnterprisePlan
+    from app.models.sampling import ClimateData
 
-def _investment_json(inv, suitability_class=None):
-    text, level = recommendation(inv.roi_percent, inv.payback_years, suitability_class)
-    return {
-        'id': inv.id, 'crop': inv.crop, 'currency': inv.currency or CURRENCY, 'assessment_id': inv.assessment_id,
-        'land_prep_cost': inv.land_prep_cost, 'inputs_cost': inv.inputs_cost, 'labour_cost': inv.labour_cost,
-        'equipment_cost': inv.equipment_cost, 'total_investment': inv.total_investment,
-        'expected_yield_t': inv.expected_yield_t, 'price_per_kg': inv.price_per_kg,
-        'projected_revenue': inv.expected_revenue, 'net_profit': inv.net_profit, 'roi_percent': inv.roi_percent,
-        'payback_years': inv.payback_years, 'recommendation': inv.recommendation or text, 'level': level,
-        'suitability_class': suitability_class, 'created_at': _iso(inv.created_at),
-        'rule': f'Rule of thumb: invest if ROI is at least {INVEST_MIN_ROI:g}% and payback is within '
-                f'{INVEST_MAX_PAYBACK_YEARS:g} years.',
-        'disclaimer': ('Indicative only. Costs, yields and prices are benchmark estimates in UGX, not a loan '
-                       'appraisal. Confirm with local extension and current market prices.'),
+    plot, err = get_owned_plot(plot_id)
+    if err:
+        return err
+    if plot.user_id is not None and plot.user_id != current_user.id:
+        return json_error(403, 'forbidden', 'Only the owner can delete this parcel.')
+
+    # Children first (readings point at sampling points), then the parcel itself.
+    removed = {
+        'readings': SoilReading.query.filter_by(plot_id=plot.id).delete(synchronize_session=False),
+        'assessments': Assessment.query.filter_by(plot_id=plot.id).delete(synchronize_session=False),
+        'enterprise_plans': EnterprisePlan.query.filter_by(plot_id=plot.id).delete(synchronize_session=False),
+        'climate': ClimateData.query.filter_by(plot_id=plot.id).delete(synchronize_session=False),
+        'sampling_points': SamplingPoint.query.filter_by(plot_id=plot.id).delete(synchronize_session=False),
     }
-
-
-@api_bp.route('/plots/<int:plot_id>/investment', methods=['GET'])
-def get_investment(plot_id):
-    plot, err = get_owned_plot(plot_id)
-    if err:
-        return err
-    rows = (InvestmentScenario.query.filter_by(plot_id=plot.id)
-            .order_by(InvestmentScenario.created_at.desc(), InvestmentScenario.id.desc()).limit(20).all())
-    classes = {a.id: a.suitability_class for a in Assessment.query.filter_by(plot_id=plot.id).all()}
-    return jsonify({'success': True, 'investments': [_investment_json(r, classes.get(r.assessment_id)) for r in rows]})
-
-
-@api_bp.route('/plots/<int:plot_id>/investment', methods=['POST'])
-def calculate_plot_investment(plot_id):
-    """Stage 8: estimate cost, revenue, ROI and payback for a crop that has been assessed (stage 6)."""
-    plot, err = get_owned_plot(plot_id)
-    if err:
-        return err
-    data = request.get_json(silent=True) or {}
-    if data.get('currency') not in (None, '', CURRENCY):
-        return json_error(400, 'invalid', f'Figures are benchmark estimates in {CURRENCY}; other currencies are not supported.')
-    if not plot.area_ha or plot.area_ha <= 0:
-        return json_error(400, 'invalid', 'Parcel has no area.')
-    q = Assessment.query.filter_by(plot_id=plot.id)
-    if data.get('crop'):
-        crop = validate_crop(data.get('crop'), CROP_REQUIREMENTS)
-        if not crop:
-            return json_error(400, 'invalid', 'Unknown crop.')
-        q = q.filter_by(crop=crop)
-    assessment = q.order_by(Assessment.created_at.desc(), Assessment.id.desc()).first()
-    if assessment is None:
-        return json_error(422, 'assessment_required',
-                          'Run the suitability assessment first' + (f' for {crop}.' if data.get('crop') else '.'))
-
-    fin = calculate_investment(assessment.crop, plot.area_ha, assessment.suitability_class, CURRENCY)
-    text, _level = recommendation(fin['roi_percent'], fin['payback_years'], assessment.suitability_class)
-    inv = InvestmentScenario(
-        plot_id=plot.id, assessment_id=assessment.id, crop=assessment.crop, currency=CURRENCY,
-        land_prep_cost=fin['land_prep'], inputs_cost=fin['inputs'], labour_cost=fin['labour'],
-        equipment_cost=fin['equipment'], total_investment=fin['total_investment'],
-        expected_yield_t=fin['expected_yield_t'], price_per_kg=fin['price_per_kg'],
-        expected_revenue=fin['projected_revenue'], net_profit=fin['net_profit'], roi_percent=fin['roi_percent'],
-        payback_years=fin['payback_years'], recommendation=text)
-    db.session.add(inv)
+    # SPORA chats stay, they just stop pointing at a parcel that no longer exists.
+    ChatSession.query.filter_by(plot_id=plot.id).update({'plot_id': None}, synchronize_session=False)
+    pid = plot.id
+    db.session.delete(plot)
     db.session.commit()
-    log_action(current_user.id, 'investment', f'plot={plot.id} crop={inv.crop} roi={inv.roi_percent}')
-    return jsonify({'success': True, 'investment': _investment_json(inv, assessment.suitability_class),
-                    'next_step': 'passport'})
-
-
-@api_bp.route('/plots/<int:plot_id>/workflow')
-def plot_workflow(plot_id):
-    """The nine steps in order, with their status for this parcel."""
-    plot, err = get_owned_plot(plot_id)
-    if err:
-        return err
-    return jsonify({'success': True, **workflowsvc.compute(plot)})
+    log_action(current_user.id, 'plot_deleted', f'plot={pid}')
+    return jsonify({'success': True, 'deleted': removed})
 
 
 @api_bp.route('/plots/<int:plot_id>/passport')
@@ -403,30 +404,27 @@ def passport(plot_id):
         return err
     soil = latest_usable_soil(plot_id)
     assessment = (Assessment.query.filter_by(plot_id=plot_id)
-                  .order_by(Assessment.created_at.desc(), Assessment.id.desc()).first())
-    inv = (InvestmentScenario.query.filter_by(plot_id=plot_id)
-           .order_by(InvestmentScenario.created_at.desc(), InvestmentScenario.id.desc()).first())
-    flow = workflowsvc.compute(plot)
+                  .order_by(Assessment.created_at.desc()).first())
     return jsonify({
         'passport_id': f'ALP-{plot.id:05d}',
-        'parcel_code': plot.parcel_code, 'assessment_ref': plot.assessment_ref,
         'system': 'AGRILAND – Land Investment Decision Support',
         'generated_at': utcnow().isoformat() + 'Z',
         'disclaimer': 'Decision-support summary with indicative figures. Not a legal title or loan appraisal.',
         'plot': {'name': plot.name, 'owner': plot.owner_name, 'country': plot.country,
-                 'region': plot.region, 'subregion': plot.subregion, 'parish': plot.parish, 'village': plot.village,
-                 'area_ha': plot.area_ha, 'area_acres': plot.area_acres, 'perimeter_m': plot.perimeter_m},
+                 'region': plot.region, 'subregion': plot.subregion, 'area_ha': plot.area_ha,
+                 'area_acres': plot.area_acres, 'perimeter_m': plot.perimeter_m},
         'soil': {k: getattr(soil, k) for k in
                  ('ph', 'nitrogen', 'phosphorus', 'potassium', 'moisture', 'texture',
                   'drainage', 'source', 'quality_status')} if soil else None,
         'climate': climatesvc.climate_json(climatesvc.get_row(plot.id)),
         'assessment': {
             'crop': assessment.crop, 'suitability_class': assessment.suitability_class,
-            'score': assessment.score, 'recommendations': assessment.recommendations, 'method': assessment.method,
+            'score': assessment.score, 'recommendations': assessment.recommendations,
+            'total_investment': assessment.total_investment,
+            'projected_revenue': assessment.projected_revenue,
+            'roi_percent': assessment.roi_percent, 'payback_years': assessment.payback_years,
+            'method': assessment.method,
         } if assessment else None,
-        'investment': _investment_json(inv, assessment.suitability_class if assessment else None) if inv else None,
-        'workflow': {'completed': flow['completed'], 'total': flow['total'],
-                     'stages': [{'number': r['number'], 'label': r['label'], 'status': r['status']} for r in flow['stages']]},
     })
 
 
@@ -442,10 +440,7 @@ def passport_pdf(plot_id):
                   .order_by(Assessment.created_at.desc()).first())
     enterprise = (EnterprisePlan.query.filter_by(plot_id=plot_id)
                   .order_by(EnterprisePlan.created_at.desc()).first())
-    inv = (InvestmentScenario.query.filter_by(plot_id=plot_id)
-           .order_by(InvestmentScenario.created_at.desc(), InvestmentScenario.id.desc()).first())
-    buf = build_passport_pdf(plot, soil, assessment, enterprise, climatesvc.get_row(plot.id), inv,
-                             workflowsvc.compute(plot))
+    buf = build_passport_pdf(plot, soil, assessment, enterprise, climatesvc.get_row(plot.id))
     return send_file(buf, mimetype='application/pdf', as_attachment=True,
                      download_name=f'AGRILAND_Passport_{plot_id}.pdf')
 
@@ -458,16 +453,10 @@ def reports():
     rows = (Assessment.query.filter(Assessment.plot_id.in_(ids))
             .order_by(Assessment.created_at.desc()).limit(30).all())
     names = {p.id: p.name for p in Plot.query.filter(Plot.id.in_(ids)).all()}
-    latest_inv = {}
-    for inv in (InvestmentScenario.query.filter(InvestmentScenario.plot_id.in_(ids))
-                .order_by(InvestmentScenario.created_at.asc(), InvestmentScenario.id.asc()).all()):
-        latest_inv[(inv.plot_id, inv.crop)] = inv
     return jsonify({'success': True, 'reports': [{
         'assessment_id': a.id, 'plot_id': a.plot_id, 'plot_name': names.get(a.plot_id),
         'crop': a.crop, 'suitability_class': a.suitability_class, 'score': a.score,
-        'roi_percent': latest_inv[(a.plot_id, a.crop)].roi_percent if (a.plot_id, a.crop) in latest_inv else None,
-        'recommendation': latest_inv[(a.plot_id, a.crop)].recommendation if (a.plot_id, a.crop) in latest_inv else None,
-        'created_at': _iso(a.created_at),
+        'roi_percent': a.roi_percent, 'created_at': _iso(a.created_at),
     } for a in rows]})
 
 
@@ -619,6 +608,7 @@ def devices():
     if request.method == 'GET':
         q = Device.query if current_user.is_admin else Device.query.filter_by(owner_id=current_user.id)
         return jsonify({'success': True, 'server_url': request.host_url.rstrip('/'),
+                        'require_calibration': bool(current_app.config.get('REQUIRE_CALIBRATION', True)),
                         'devices': [_device_json(d) for d in q.order_by(Device.registered_at.desc()).all()]})
 
     data = request.get_json(silent=True) or {}
@@ -642,6 +632,29 @@ def devices():
     db.session.commit()
     return jsonify({'success': True, 'id': dev.id, 'device': _device_json(dev, new_key=key),
                     'server_url': request.host_url.rstrip('/')})
+
+
+@api_bp.route('/devices/link-check', methods=['POST'])
+def device_link_check():
+    """Right after a SoilScan is connected by Bluetooth or USB: is this serial registered to this farmer, and does the
+    calibration token it reports match a certified, unexpired calibration?"""
+    data = request.get_json(silent=True) or {}
+    code = clean_text(data.get('device_code'), 50).upper()
+    token = clean_text(data.get('token'), 16).lower()
+    if not code:
+        return json_error(400, 'invalid', 'The SoilScan did not report its serial number.')
+    dev = Device.query.filter_by(device_code=code).first()
+    if dev is None:
+        return jsonify({'success': True, 'registered': False, 'yours': False,
+                        'message': f'{code} is not registered. Register it on the Scan tab first.'})
+    if dev.owner_id != current_user.id and not current_user.is_admin:
+        return jsonify({'success': True, 'registered': True, 'yours': False,
+                        'message': f'{code} is registered to another account.'})
+    ok, reason, cal = calsvc.check_device_token(dev, token)
+    return jsonify({'success': True, 'registered': True, 'yours': True, 'device': _device_json(dev),
+                    'calibration': {'ok': ok, 'reason': '' if ok else reason,
+                                    'valid_until': _iso(cal.valid_until) if cal else None},
+                    'relay_verification': bool(current_app.config.get('SOILSCAN_RELAY_VERIFY', True))})
 
 
 @api_bp.route('/devices/<int:device_id>/rotate-key', methods=['POST'])
@@ -764,66 +777,91 @@ def save_enterprise(plot_id):
 # ---------------------------------------------------------------- SPORA AI
 
 def _enrich_spora_context(client_context, plot_id):
-    """Everything SPORA may know about this farmer's parcel, built only from data the user owns."""
+    """Everything SPORA may know about the farmer's work, read only from the farmer's own data:
+    parcel, soil (and how far to trust it), climate, sampling progress, suitability, enterprise,
+    investment, and which step of the AGRILAND journey comes next."""
+    from app.models.enterprise import EnterprisePlan
+
     context = {}
     crop = validate_crop((client_context or {}).get('crop'), CROP_REQUIREMENTS)
     if crop:
         context['crop'] = crop
-    devs = Device.query.filter_by(owner_id=current_user.id).order_by(Device.registered_at.desc()).limit(10).all()
-    if devs:
-        states = [(d, calsvc.device_state(d)) for d in devs]
-        context['devices'] = [{'code': d.device_code, 'state': st['state'], 'ok': st['ok']} for d, st in states]
-    if not plot_id:
-        return context
-    try:
-        plot, err = get_owned_plot(int(plot_id))
-    except (TypeError, ValueError):
-        return context
-    if err:
-        return context
+    mine = Plot.query.filter_by(user_id=current_user.id)
+    context['plots_count'] = mine.count()
 
-    context['plot'] = {'id': plot.id, 'name': plot.name, 'area_ha': plot.area_ha, 'region': plot.region,
-                       'country': plot.country, 'parcel_code': plot.parcel_code}
-    soil = latest_usable_soil(plot.id)
-    if soil:
-        context['soil'] = {k: getattr(soil, k, None) for k in
-                           ('ph', 'nitrogen', 'phosphorus', 'potassium', 'moisture', 'organic_matter',
-                            'organic_carbon', 'temperature_c', 'ec_ds_m', 'soil_depth_cm', 'texture', 'drainage',
-                            'quality_status', 'readings_used', 'readings_validated', 'points_used',
-                            'points_planned', 'source')}
-    context['climate'] = climatesvc.climate_json(climatesvc.get_row(plot.id))
-
-    rows = Assessment.query.filter_by(plot_id=plot.id).order_by(Assessment.created_at.desc(), Assessment.id.desc()).all()
-    seen, assessed = set(), []
-    for a in rows:
-        if a.crop not in seen:
-            seen.add(a.crop)
-            assessed.append({'crop': a.crop, 'suitability_class': a.suitability_class, 'score': a.score})
-    context['assessments'] = assessed
-    if rows:
-        latest = rows[0]
+    plot = None
+    if plot_id:
         try:
-            quals = json.loads(latest.limiting_qualities or '{}')
+            plot, err = get_owned_plot(int(plot_id))
+        except (TypeError, ValueError):
+            return context
+        if err:
+            return context
+    else:
+        # No parcel open: talk about the newest one rather than pretending there is none.
+        plot = mine.order_by(Plot.id.desc()).first()
+        if plot:
+            context['plot_assumed'] = True
+    if not plot:
+        context['next_step'] = 'map'
+        return context
+
+    soil = latest_usable_soil(plot.id)
+    assessment = (Assessment.query.filter_by(plot_id=plot.id)
+                  .order_by(Assessment.created_at.desc(), Assessment.id.desc()).first())
+    enterprise = (EnterprisePlan.query.filter_by(plot_id=plot.id)
+                  .order_by(EnterprisePlan.created_at.desc()).first())
+    climate = climatesvc.get_row(plot.id)
+
+    context['plot'] = {'id': plot.id, 'name': plot.name, 'area_ha': plot.area_ha, 'subregion': plot.subregion,
+                       'region': plot.region, 'country': plot.country}
+
+    planned = SamplingPoint.query.filter_by(plot_id=plot.id).count()
+    visited = (db.session.query(SoilReading.sampling_point_id)
+               .filter(SoilReading.plot_id == plot.id, SoilReading.sampling_point_id.isnot(None))
+               .distinct().count())
+    context['sampling'] = {'planned': planned, 'visited': visited}
+
+    if soil:
+        context['soil'] = {k: getattr(soil, k) for k in
+                           ('ph', 'nitrogen', 'phosphorus', 'potassium', 'moisture', 'texture', 'drainage',
+                            'soil_depth_cm', 'quality_status', 'points_used', 'points_planned', 'readings_used')}
+    if climate and climatesvc.has_values(climate):
+        context['climate'] = {'rainfall_mm': climate.avg_annual_rainfall_mm, 'temp_c': climate.avg_temp_c}
+    if assessment:
+        try:
+            quals = json.loads(assessment.limiting_qualities or '{}')
         except ValueError:
             quals = {}
+        most_lim = next((k for k, v in quals.items() if isinstance(v, dict) and v.get('limiting')), None) \
+            if isinstance(quals, dict) else None
         context['assessment'] = {
-            'crop': latest.crop, 'suitability_class': latest.suitability_class, 'score': latest.score,
-            'recommendations': latest.recommendations,
-            'qualities': [{'name': n, 'rating': d.get('rating'), 'note': d.get('note'), 'limiting': bool(d.get('limiting'))}
-                          for n, d in quals.items() if isinstance(d, dict)] if isinstance(quals, dict) else [],
-        }
-        context['crop'] = context.get('crop') or latest.crop
-    inv = (InvestmentScenario.query.filter_by(plot_id=plot.id)
-           .order_by(InvestmentScenario.created_at.desc(), InvestmentScenario.id.desc()).first())
-    if inv:
-        context['investment'] = _investment_json(inv, next((a['suitability_class'] for a in assessed if a['crop'] == inv.crop), None))
-    from app.models.enterprise import EnterprisePlan
-    ent = (EnterprisePlan.query.filter_by(plot_id=plot.id).order_by(EnterprisePlan.created_at.desc()).first())
-    if ent:
-        context['enterprise'] = _enterprise_json(ent)
-    flow = workflowsvc.compute(plot)
-    context['workflow'] = {'completed': flow['completed'], 'total': flow['total'], 'next': flow['next'],
-                           'stages': [{k: r[k] for k in ('number', 'key', 'label', 'status', 'detail')} for r in flow['stages']]}
+            'crop': assessment.crop, 'suitability_class': assessment.suitability_class,
+            'score': assessment.score, 'recommendations': assessment.recommendations,
+            'most_limiting': most_lim,
+            'limiting_plain': plain_limiting_message(most_lim, assessment.suitability_class) if most_lim else ''}
+        context['crop'] = assessment.crop
+        if assessment.total_investment is not None:
+            context['finance'] = {
+                'currency': assessment.currency or 'UGX', 'total_investment': assessment.total_investment,
+                'projected_revenue': assessment.projected_revenue, 'net_profit': assessment.net_profit,
+                'roi_percent': assessment.roi_percent, 'payback_years': assessment.payback_years}
+    if enterprise:
+        context['enterprise'] = {'name': enterprise.enterprise_name, 'type': enterprise.enterprise_type,
+                                 'system': enterprise.production_system, 'feasibility': enterprise.feasibility_score}
+
+    # The journey, in the Master Package order
+    if not soil:
+        step = 'soil' if planned else 'sampling'
+    elif not assessment:
+        step = 'assess'
+    elif not enterprise:
+        step = 'enterprise'
+    elif 'finance' not in context:
+        step = 'investment'
+    else:
+        step = 'passport'
+    context['next_step'] = step
     return context
 
 
@@ -835,9 +873,22 @@ def _owned_plot_id_or_none(raw):
     return None if err else plot.id
 
 
+def _purge_empty_chats(user_id):
+    """A chat only exists once a message was sent. Remove any empty ones left behind (older versions
+    saved a chat as soon as SPORA was opened)."""
+    from app.models.chat import ChatMessage, ChatSession
+    has_messages = db.session.query(ChatMessage.session_id).filter(ChatMessage.session_id == ChatSession.id).exists()
+    empty = ChatSession.query.filter(ChatSession.user_id == user_id, ~has_messages).all()
+    for chat in empty:
+        db.session.delete(chat)
+    if empty:
+        db.session.commit()
+
+
 @api_bp.route('/spora/chats', methods=['GET'])
 def spora_list_chats():
     from app.models.chat import ChatSession
+    _purge_empty_chats(current_user.id)
     rows = (ChatSession.query.filter_by(user_id=current_user.id)
             .order_by(ChatSession.updated_at.desc()).limit(50).all())
     return jsonify({'success': True, 'chats': [{
@@ -847,42 +898,184 @@ def spora_list_chats():
 
 @api_bp.route('/spora/chats', methods=['POST'])
 def spora_new_chat():
-    from app.models.chat import ChatSession
+    """Starting a chat saves nothing: the chat is created by the first message (POST /api/spora).
+    Kept so that an older cached app screen does not break."""
     data = request.get_json(silent=True) or {}
-    is_temp = bool(data.get('temporary') or data.get('is_temporary'))
-    session = ChatSession(
-        user_id=current_user.id,
-        title='Temporary chat' if is_temp else clean_text(data.get('title'), 160, 'New chat'),
-        is_temporary=is_temp, plot_id=_owned_plot_id_or_none(data.get('plot_id')),
-        updated_at=utcnow())
-    db.session.add(session)
+    return jsonify({'success': True, 'saved': False, 'chat': None,
+                    'is_temporary': bool(data.get('temporary') or data.get('is_temporary'))})
+
+
+@api_bp.route('/spora/chats', methods=['DELETE'])
+def spora_delete_all_chats():
+    """Delete every chat of the signed-in farmer, with the photos and videos attached to them."""
+    from app.models.chat import ChatSession
+    from app.services import spora_media
+    chats = ChatSession.query.filter_by(user_id=current_user.id).all()
+    for chat in chats:
+        spora_media.purge_session_files(chat)
+        db.session.delete(chat)
     db.session.commit()
-    return jsonify({'success': True, 'chat': {
-        'id': session.id, 'title': session.title, 'is_temporary': session.is_temporary}})
+    return jsonify({'success': True, 'deleted': len(chats)})
 
 
 @api_bp.route('/spora/chats/<int:chat_id>', methods=['GET'])
 def spora_get_chat(chat_id):
     from app.models.chat import ChatSession
+    from app.services import spora_media
     session = ChatSession.query.filter_by(id=chat_id, user_id=current_user.id).first_or_404()
     return jsonify({'success': True, 'chat': {
         'id': session.id, 'title': session.title, 'is_temporary': session.is_temporary,
         'messages': [{'id': m.id, 'role': m.role, 'content': m.content,
+                      'attachments': [spora_media.attachment_json(a) for a in m.attachments],
                       'created_at': _iso(m.created_at)} for m in session.messages]}})
 
 
 @api_bp.route('/spora/chats/<int:chat_id>', methods=['DELETE'])
 def spora_delete_chat(chat_id):
     from app.models.chat import ChatSession
+    from app.services import spora_media
     session = ChatSession.query.filter_by(id=chat_id, user_id=current_user.id).first_or_404()
+    spora_media.purge_session_files(session)
     db.session.delete(session)
     db.session.commit()
     return jsonify({'success': True})
 
 
+@api_bp.route('/spora/status')
+def spora_status():
+    """Tells the app whether an AI service is behind SPORA, so it can show an honest privacy note."""
+    from app.services import spora_llm
+    st = spora_llm.status()
+    note = ''
+    if st['enabled']:
+        note = ('Answers come from an AI service (' + ' / '.join(st['providers']) + '). Your question, a short summary '
+                'of your farm data (without your name or the parcel location on the map) and any photo you attach are '
+                'sent to it. Do not share anything private.')
+    return jsonify({'success': True, 'ai': {'enabled': st['enabled'], 'vision': st['vision'], 'note': note}})
+
+
+@api_bp.route('/spora/attachments', methods=['POST'])
+def spora_upload():
+    """Receive one photo or video. It stays unsent (message_id empty) until a message is sent with it."""
+    from werkzeug.exceptions import RequestEntityTooLarge
+    from app.models.chat import SporaAttachment
+    from app.services import spora_media
+
+    cfg = current_app.config
+    # The API-wide body limit is 1 MB; AgrilandRequest lets this one route take a photo or a short video.
+    ok, wait = limiter.hit(f'spora_up:{current_user.id}', 20, 60)
+    if not ok:
+        return too_many(wait)
+    try:
+        upload = request.files.get('file')
+    except RequestEntityTooLarge:
+        return json_error(413, 'too_large', 'That file is too big. Photos can be up to '
+                          f'{cfg["SPORA_MAX_IMAGE_BYTES"] // 1048576} MB and videos up to {cfg["SPORA_MAX_VIDEO_BYTES"] // 1048576} MB.')
+    if upload is None:
+        return json_error(400, 'invalid', 'Choose a photo or a video to attach.')
+
+    head = upload.stream.read(16)
+    kind, mime = spora_media.detect(head)
+    if not kind:
+        return json_error(415, 'unsupported', mime)
+    limit = cfg['SPORA_MAX_IMAGE_BYTES'] if kind == 'image' else cfg['SPORA_MAX_VIDEO_BYTES']
+
+    spora_media.purge_stale_unsent(current_user.id)
+    stored = SporaAttachment.query.filter_by(user_id=current_user.id).count()
+    pending = SporaAttachment.query.filter_by(user_id=current_user.id, message_id=None).count()
+    if stored >= cfg['SPORA_MAX_STORED_ATTACHMENTS']:
+        return json_error(409, 'quota', 'You have reached the limit of saved photos and videos. Delete old chats to free space.')
+    if pending >= cfg['SPORA_MAX_ATTACHMENTS'] * 2:
+        return json_error(409, 'quota', 'Too many unsent attachments. Send your message or remove some first.')
+
+    name = spora_media.new_stored_name(mime)
+    folder = spora_media._user_dir(current_user.id)
+    path = os.path.join(folder, name)
+    size = len(head)
+    try:
+        with open(path, 'wb') as out:
+            out.write(head)
+            while True:
+                chunk = upload.stream.read(1024 * 256)
+                if not chunk:
+                    break
+                size += len(chunk)
+                if size > limit:
+                    raise ValueError('too big')
+                out.write(chunk)
+    except ValueError:
+        os.remove(path)
+        return json_error(413, 'too_large', f'That {kind} is too big (limit {limit // 1048576} MB). '
+                          + ('Record a shorter clip.' if kind == 'video' else 'Choose a smaller photo.'))
+    except OSError:
+        if os.path.exists(path):
+            os.remove(path)
+        return json_error(500, 'server_error', 'Could not save the file. Try again.')
+
+    att = SporaAttachment(user_id=current_user.id, kind=kind, mime=mime, size_bytes=size, stored_name=name)
+    db.session.add(att)
+    db.session.commit()
+    return jsonify({'success': True, 'attachment': spora_media.attachment_json(att)}), 201
+
+
+@api_bp.route('/spora/attachments/<int:att_id>', methods=['DELETE'])
+def spora_remove_upload(att_id):
+    """Remove an attachment that has not been sent yet (sent ones go away with their chat)."""
+    from app.models.chat import SporaAttachment
+    from app.services import spora_media
+    att = SporaAttachment.query.filter_by(id=att_id, user_id=current_user.id).first_or_404()
+    if att.message_id is not None:
+        return json_error(409, 'already_sent', 'This file was already sent. Delete the chat to remove it.')
+    spora_media.remove_file(att)
+    db.session.delete(att)
+    db.session.commit()
+    return jsonify({'success': True})
+
+
+def _ai_allowed(user_id):
+    """Per-minute and per-day caps on AI answers for one farmer (the built-in answers are never capped here)."""
+    from datetime import datetime, timezone
+    from app.models.chat import ChatMessage, ChatSession
+    cfg = current_app.config
+    ok, _wait = limiter.hit(f'spora_ai:{user_id}', cfg['SPORA_AI_PER_MINUTE'], 60)
+    if not ok:
+        return False
+    start = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0, tzinfo=None)
+    used = (ChatMessage.query.join(ChatSession, ChatMessage.session_id == ChatSession.id)
+            .filter(ChatSession.user_id == user_id, ChatMessage.role == 'assistant',
+                    ChatMessage.provider.isnot(None), ChatMessage.created_at >= start).count())
+    return used < cfg['SPORA_AI_DAILY_LIMIT']
+
+
+def _load_images(atts):
+    """The farmer's attached photos as (bytes, mime) for the vision model."""
+    from app.services import spora_llm, spora_media
+    out = []
+    for att in atts:
+        if att.kind != 'image' or len(out) >= spora_llm.MAX_IMAGES:
+            continue
+        try:
+            path = spora_media.path_for(att)
+            if os.path.getsize(path) > spora_llm.MAX_IMAGE_BYTES:
+                continue
+            with open(path, 'rb') as fh:
+                out.append((fh.read(), att.mime))
+        except OSError:
+            continue
+    return out
+
+
+def _chat_title(message, atts):
+    if message:
+        return (message[:48] + '…') if len(message) > 48 else message
+    kinds = {a.kind for a in atts}
+    return 'Photo' if kinds == {'image'} else ('Video' if kinds == {'video'} else 'Photo and video')
+
+
 @api_bp.route('/spora', methods=['POST'])
 def spora_chat():
-    from app.models.chat import ChatMessage, ChatSession
+    from app.models.chat import ChatMessage, ChatSession, SporaAttachment
+    from app.services import spora_llm, spora_media
     from app.services.spora_ai import answer
 
     ok, wait = limiter.hit(f'spora:{current_user.id}', current_app.config['SPORA_LIMIT'], 60)
@@ -890,10 +1083,23 @@ def spora_chat():
         return too_many(wait)
     data = request.get_json(silent=True) or {}
     message = clean_text(data.get('message') or data.get('text'), SPORA_MAX_CHARS)
-    if not message:
+
+    raw_ids = data.get('attachment_ids') or []
+    if not isinstance(raw_ids, list) or len(raw_ids) > current_app.config['SPORA_MAX_ATTACHMENTS']:
+        return json_error(400, 'invalid', f'You can attach up to {current_app.config["SPORA_MAX_ATTACHMENTS"]} files.')
+    try:
+        ids = {int(i) for i in raw_ids}
+    except (TypeError, ValueError):
+        return json_error(400, 'invalid', 'Bad attachment.')
+    atts = (SporaAttachment.query.filter(SporaAttachment.id.in_(ids), SporaAttachment.user_id == current_user.id,
+                                         SporaAttachment.message_id.is_(None)).all() if ids else [])
+    if len(atts) != len(ids):
+        return json_error(400, 'invalid', 'One of the attachments is no longer available. Attach it again.')
+    if not message and not atts:
         return json_error(400, 'invalid', 'Type a question for SPORA.')
 
     plot_id = _owned_plot_id_or_none(data.get('plot_id') or (data.get('context') or {}).get('plot_id'))
+    context = _enrich_spora_context(data.get('context') if isinstance(data.get('context'), dict) else {}, plot_id)
     is_temp = bool(data.get('temporary') or data.get('is_temporary'))
 
     session = None
@@ -904,46 +1110,73 @@ def spora_chat():
             session = None
     if not session:
         session = ChatSession(
-            user_id=current_user.id, title=(message[:48] + '…') if len(message) > 48 else message,
+            user_id=current_user.id, title=_chat_title(message, atts),
             is_temporary=is_temp, plot_id=plot_id, updated_at=utcnow())
         db.session.add(session)
         db.session.flush()
 
-    # the last few messages let SPORA understand follow-ups such as "and for cassava?"
-    recent = (ChatMessage.query.filter_by(session_id=session.id).order_by(ChatMessage.id.desc()).limit(8).all())
-    history = [{'role': m.role, 'content': (m.content or '')[:300], 'intent': m.intent} for m in reversed(recent)]
+    # What was said before in this chat (the AI sees the last few turns; photos appear as a marker)
+    history = [{'role': m.role, 'content': (m.content or '') + (' [photo/video attached]' if m.attachments else '')}
+               for m in list(session.messages)[-spora_llm.MAX_HISTORY:]]
 
-    context = _enrich_spora_context(data.get('context') if isinstance(data.get('context'), dict) else {}, plot_id)
-    context['history'] = history
-    result = answer(message, context)
+    user_msg = ChatMessage(session_id=session.id, role='user', content=message)
+    db.session.add(user_msg)
+    db.session.flush()
+    for att in atts:
+        att.message_id = user_msg.id
+
+    base = answer(message or 'what is my next step', context)         # built-in knowledge + the action buttons
+    ai, ai_off_reason = None, None
+    if spora_llm.is_enabled():
+        if not _ai_allowed(current_user.id):
+            ai_off_reason = 'limit'
+        else:
+            images = _load_images(atts) if spora_llm.gemini_ready() else []
+            try:
+                ai = spora_llm.generate(message or spora_llm.DEFAULT_PHOTO_PROMPT, history, context, images)
+            except spora_llm.AIUnavailable:
+                ai_off_reason = 'unavailable'
+
+    provider = None
+    if ai:
+        provider = ai['provider']
+        reply = ai['reply']
+        notes = []
+        if any(a.kind == 'video' for a in atts):
+            notes.append('I cannot watch videos yet, so tell me what the video shows.')
+        if any(a.kind == 'image' for a in atts) and not ai['images_used']:
+            notes.append('I could not look at your photo this time, so this answer uses your words only.')
+        if notes:
+            reply += '\n\n' + ' '.join(notes)
+        result = {'reply': reply, 'actions': base.get('actions') or [],
+                  'source': 'Spora AI · ' + ('Gemini' if provider == 'gemini' else 'Groq'),
+                  'suggestions': (['What is my next step?', 'What limits my farm?', 'How do I improve my soil?']
+                                  if context.get('plot') else ['How do I start?', 'What is S1 S2 S3?', 'How do I improve my land?'])}
+    else:
+        if atts and not message:
+            # No AI available to look at the picture: say so plainly instead of pretending.
+            result = {'reply': (f'I received your {spora_media.describe(atts)} and saved it in this chat. '
+                                'I cannot look inside photos or videos right now, so please tell me what you see '
+                                '(for example the crop, the leaf colour, spots, insects or the state of the soil) '
+                                'and I will advise you.'),
+                      'suggestions': [], 'source': 'SPORA', 'actions': base.get('actions') or []}
+        else:
+            result = dict(base)
+            if atts:
+                result['reply'] = ((result.get('reply') or '') +
+                                   f'\n\nI saved your {spora_media.describe(atts)} in this chat. I cannot look inside '
+                                   'photos or videos right now, so this answer is based on your words only.')
+        if ai_off_reason:
+            result['source'] = ('Built-in farm knowledge (daily AI limit reached)' if ai_off_reason == 'limit'
+                                else 'Built-in farm knowledge (the AI service is not available right now)')
     reply = result.get('reply') or ''
-
-    db.session.add(ChatMessage(session_id=session.id, role='user', content=message))
-    bot = ChatMessage(session_id=session.id, role='assistant', content=reply, intent=result.get('intent'))
-    db.session.add(bot)
+    db.session.add(ChatMessage(session_id=session.id, role='assistant', content=reply, provider=provider))
     if session.title in ('New chat', 'Temporary chat'):
-        session.title = (message[:48] + '…') if len(message) > 48 else message
+        session.title = _chat_title(message, atts)
     session.updated_at = utcnow()
     db.session.commit()
     return jsonify({
         'success': True, 'reply': reply, 'suggestions': result.get('suggestions') or [],
-        'source': result.get('source') or 'SPORA farm knowledge', 'web_sources': [],
-        'intent': result.get('intent'), 'message_id': bot.id,
+        'source': result.get('source') or 'SPORA farm knowledge',
+        'web_sources': result.get('web_sources') or [], 'actions': result.get('actions') or [],
         'chat_id': session.id, 'is_temporary': session.is_temporary})
-
-
-@api_bp.route('/spora/messages/<int:message_id>/feedback', methods=['POST'])
-def spora_feedback(message_id):
-    """Thumbs up / down on one of SPORA's own answers (1, -1, or 0 to clear)."""
-    from app.models.chat import ChatMessage, ChatSession
-    msg = (ChatMessage.query.join(ChatSession, ChatSession.id == ChatMessage.session_id)
-           .filter(ChatMessage.id == message_id, ChatMessage.role == 'assistant',
-                   ChatSession.user_id == current_user.id).first())
-    if msg is None:
-        return json_error(404, 'not_found', 'Message not found.')
-    value = (request.get_json(silent=True) or {}).get('value')
-    if value not in (1, -1, 0):
-        return json_error(400, 'invalid', 'value must be 1, -1 or 0.')
-    msg.feedback = value or None
-    db.session.commit()
-    return jsonify({'success': True, 'feedback': msg.feedback})

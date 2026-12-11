@@ -44,6 +44,7 @@
     var d = await api('/devices');
     devices = d.ok ? d.devices : [];
     if (cal) { var c = await api('/' + cal.id); if (c.ok) cal = c.calibration; }
+    if (shared()) shared().recheck();          // a new calibration changes the token the device reports
     render();
   }
 
@@ -100,12 +101,30 @@
     ]);
   }
 
+  // The wizard uses the app's one shared SoilScan connection (Settings > SoilScan), so a device that is
+  // already connected there is used as it is.
+  function shared() { return window.AgrilandSoilScan || null; }
+  function adoptShared() {
+    var S = shared();
+    var live = S && S.session();
+    if (!live || session === live) return;
+    var info = S.state();
+    var dev = (devices.filter(function (d) { return d.id === cal.device_id; })[0] || {}).device_code;
+    if (dev && String(info.serial).toUpperCase() !== dev.toUpperCase()) return;       // another device is connected
+    live.deviceName = info.serial;
+    session = live;
+  }
+
   function connectionCard() {
     var sup = SL ? SL.support() : { bluetooth: false, usb: false, secure: false };
     var kids = [];
+    adoptShared();
     if (session) {
       kids.push(h('div', { class: 'small' }, [h('b', { text: session.deviceName || 'SoilScan' }), ' connected over ' + session.kind + ' ',
-        h('button', { type: 'button', class: 'btn btn-sm btn-link', text: 'Disconnect', on: { click: function () { var s = session; session = null; render(); s.close(); } } })]));
+        h('button', { type: 'button', class: 'btn btn-sm btn-link', text: 'Disconnect', on: { click: function () {
+          var s = session; session = null; render();
+          if (shared() && shared().session() === s) shared().disconnect(); else s.close();
+        } } })]));
     } else {
       kids.push(h('div', { class: 'small text-muted mb-2', text: sup.secure ? 'Optional: connect the SoilScan to read values and store the correction automatically.' : 'Direct connection needs HTTPS or localhost. You can still type the values below.' }));
       kids.push(h('div', { class: 'd-flex gap-2' }, [
@@ -118,16 +137,18 @@
 
   async function connect(opener, kind) {
     try {
-      var t = await opener();
-      var s = SL.createSession(t);
-      s.onClose(function () { session = null; say('The SoilScan disconnected.'); });
-      var hello = await s.hello(kind === 'USB' ? 8 : 2, 1000);
+      var S = shared();
+      if (!S) throw new Error('The SoilScan connection is not available.');
+      await S.connect(kind === 'USB' ? 'usb' : 'bluetooth');         // the same connection Settings and the Soil screen use
+      var live = S.session();
+      var info = S.state();
       var dev = (devices.filter(function (d) { return d.id === cal.device_id; })[0] || {}).device_code;
-      if (dev && String(hello.device).toUpperCase() !== dev.toUpperCase()) {
-        s.close(); return say('This is ' + hello.device + ', but this calibration is for ' + dev + '.');
+      if (dev && String(info.serial).toUpperCase() !== dev.toUpperCase()) {
+        await S.disconnect();
+        return say('This is ' + info.serial + ', but this calibration is for ' + dev + '.');
       }
-      s.kind = kind; s.deviceName = hello.device; session = s; say('', ''); render();
-    } catch (e) { say(SL.describeError(e)); }
+      live.deviceName = info.serial; session = live; say('', ''); render();
+    } catch (e) { say(e && e.message ? e.message : SL.describeError(e)); }
   }
 
   function groupsOf(c) { return GROUPS.map(function (g) { return g.filter(function (k) { return c.params.indexOf(k) >= 0; }); }).filter(function (g) { return g.length; }); }
@@ -281,4 +302,9 @@
   }
 
   window.AgrilandCalibration = { load: load };
+  if (window.AgrilandSoilScan) {
+    window.AgrilandSoilScan.onChange(function (state) {
+      if (session && state.status !== 'connected') { session = null; if (typeof render === 'function') render(); }
+    });
+  }
 })();

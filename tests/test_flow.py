@@ -78,23 +78,19 @@ def test_rejected_readings_are_ignored(alice, admin):
 def test_full_assessment_flow(alice):
     pid = make_plot(alice)
     alice.post(f'/api/plots/{pid}/soil', GOOD_SOIL)
-    r = alice.post(f'/api/plots/{pid}/assess', {'crop': 'Maize'})
+    r = alice.post(f'/api/plots/{pid}/assess', {'crop': 'Maize', 'currency': 'UGX'})
     body = r.get_json()
     assert r.status_code == 200 and body['suitability']['suitability_class'] in ('S1', 'S2', 'S3', 'N')
-    assert 'finance' not in body and body['next_step'] == 'enterprise'      # money comes later, in stage 8
+    assert 'Indicative' in body['finance']['disclaimer']
     assert body['suitability']['soil_quality_status'] == 'Provisional'
     assert alice.post(f'/api/plots/{pid}/enterprise', {'enterprise_type': 'Crop Production'}).status_code == 200
-    inv = alice.post(f'/api/plots/{pid}/investment', {}).get_json()['investment']
-    assert 'Indicative' in inv['disclaimer'] and inv['currency'] == 'UGX'
 
 
-def test_assess_validates_crop_and_investment_validates_currency(alice):
+def test_assess_validates_crop_and_currency(alice):
     pid = make_plot(alice)
     alice.post(f'/api/plots/{pid}/soil', GOOD_SOIL)
     assert alice.post(f'/api/plots/{pid}/assess', {'crop': 'Unobtainium'}).status_code == 400
-    alice.post(f'/api/plots/{pid}/assess', {'crop': 'Maize'})
-    assert alice.post(f'/api/plots/{pid}/investment', {'currency': 'USD'}).status_code == 400   # figures are UGX only
-    assert alice.post(f'/api/plots/{pid}/investment', {'currency': 'UGX'}).status_code == 200
+    assert alice.post(f'/api/plots/{pid}/assess', {'crop': 'Maize', 'currency': 'XXX'}).status_code == 400
 
 
 def test_enterprise_requires_assessment(alice):

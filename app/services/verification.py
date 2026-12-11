@@ -1,13 +1,18 @@
 """Automatic verification of soil readings. A reading is 'Validated' only when ALL hold:
 
   1. its values pass the range / sensor checks,
-  2. it reached the server directly from a SoilScan over the device API (not typed or relayed by a phone),
-  3. that SoilScan carried a valid, unexpired calibration certificate,
+  2. it came from a SoilScan: either uploaded straight to the server over the device API (Wi-Fi + device key),
+     or relayed by the phone from a connected SoilScan over Bluetooth / USB together with the calibration token
+     the device reported (the Master Package rule; switch it off with SOILSCAN_RELAY_VERIFY=off),
+  3. that SoilScan carried a valid, unexpired calibration certificate (relayed readings: the token the device
+     reports must match one),
   4. a GPS position was recorded within MAX_DISTANCE_M of the planned sampling point.
 
 Anything else is kept as 'Provisional' (used, but flagged unverified), or 'Warning' / 'Rejected'
-(not used). Typed-in and phone-relayed readings can never be Validated automatically: a person can
-claim anything in a browser, so only the device's own authenticated upload counts as evidence.
+(not used). Typed-in readings can never be Validated automatically. A phone-relayed reading is weaker
+evidence than the device's own authenticated upload: the server cannot prove the numbers really came from
+the probe, only that the phone presented a registered serial and a matching calibration token. Where that
+matters (for example passports shown to lenders), run with SOILSCAN_RELAY_VERIFY=off.
 An administrator can still approve or reject a reading by hand.
 """
 from app.services.geo_utils import MAX_DISTANCE_M

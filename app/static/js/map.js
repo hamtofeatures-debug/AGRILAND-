@@ -303,10 +303,12 @@
         window.AGRILAND_CURRENT_PLOT_ID = id;
         var planBtn = el("btn-plan-sampling");
         if (planBtn) planBtn.disabled = false;
-        document.dispatchEvent(new CustomEvent("agriland:plot-changed", { detail: { id: id } }));
+        var pdf = el("btn-passport-pdf");
+        if (pdf) {
+            pdf.style.display = "block";
+            pdf.href = "/api/plots/" + id + "/passport.pdf";
+        }
     }
-
-    function changed() { document.dispatchEvent(new CustomEvent("agriland:data-changed")); }
 
     async function savePlot() {
         if (points.length < 3) return alert("Add at least 3 corners");
@@ -318,8 +320,6 @@
             country: el("country") && el("country").value,
             region: el("region") && el("region").value,
             subregion: el("subregion") && el("subregion").value,
-            parish: el("parish") && el("parish").value,
-            village: el("village") && el("village").value,
             geometry: geom,
             area_ha: m.ha,
             perimeter_m: m.perim,
@@ -357,8 +357,8 @@
                     ". Use Fill from location on the Assess tab later, or enter it by hand.";
                 showStatus(msg, "success");
                 loadClimate();
-                changed();
                 loadPlotsList();
+                if (window.AgrilandFlow) window.AgrilandFlow.afterSave(data.plot_id, msg);
             } else {
                 showStatus(data.message || "Could not save", "error");
             }
@@ -422,7 +422,6 @@
             var data = await res.json();
             if (!data.success) return showStatus(data.message || "Could not plan points", "error");
             await loadSamplingPoints();
-            changed();
             showStatus("Sampling points planned (" + (data.points || []).length + "). Visit each one with your SoilScan.", "success");
         } catch (e) {
             showStatus("Sampling plan failed", "error");
@@ -454,10 +453,10 @@
                     '<i class="fa-solid fa-chevron-right chev"></i></a>';
             }).join("");
             box.querySelectorAll(".farm-item").forEach(function (c) {
-                c.addEventListener("click", function (e) {
+                c.addEventListener("click", async function (e) {
                     e.preventDefault();
-                    loadPlot(c.getAttribute("data-id"));
-                    if (window.AgrilandShowView) window.AgrilandShowView("map");
+                    await loadPlot(c.getAttribute("data-id"));
+                    if (window.AgrilandShowView) window.AgrilandShowView("parcel");
                 });
             });
         } catch (e) {}
@@ -474,10 +473,6 @@
             if (el("owner-name")) el("owner-name").value = plot.owner_name || "";
             if (el("country")) el("country").value = plot.country || "";
             if (el("region")) el("region").value = plot.region || "";
-            if (el("subregion")) el("subregion").value = plot.subregion || "";
-            if (el("parish")) el("parish").value = plot.parish || "";
-            if (el("village")) el("village").value = plot.village || "";
-            document.dispatchEvent(new CustomEvent("agriland:plot-changed", { detail: { id: plot.id } }));
             var geom = plot.geometry;
             if (typeof geom === "string") {
                 try { geom = JSON.parse(geom); } catch (e) { geom = null; }
@@ -537,7 +532,6 @@
                     data.quality_status === "Validated" ? "success" : "warning");
                 loadSoilReadings();
                 loadSamplingPoints();
-                changed();
             } else soilStatus(data.message || "Could not save soil", "error");
         } catch (e) {
             soilStatus("Could not save soil", "error");
@@ -664,7 +658,7 @@
                 return climateStatus("Your own values were kept.", "ok");
             }
             if (data.climate) renderClimate(data.climate);
-            if (data.success) { climateStatus("Climate filled from the parcel location.", "ok"); changed(); }
+            if (data.success) climateStatus("Climate filled from the parcel location.", "ok");
             else climateStatus((data.message || "Could not get the climate.") + " Nothing was guessed: enter it by hand if you know it.", "error");
         } catch (e) { climateStatus("Network error. Try again.", "error"); }
     }
@@ -685,7 +679,6 @@
             el("climate-edit").style.display = "none";
             el("assess-rain").value = ""; el("assess-temp").value = "";
             climateStatus("Saved. Your values are used instead of the regional average.", "ok");
-            changed();
         } catch (e) { climateStatus("Network error. Try again.", "error"); }
     }
 
@@ -762,123 +755,29 @@
         if (dev) { try { await fetch("/api/devices/" + dev.id + "/disarm", { method: "POST" }); } catch (e) {} }
     }
 
-    async function runAssessment() {
-        if (!currentPlotId) return alert("Save a parcel first");
-        var crop = (el("crop-select") && el("crop-select").value) || "Maize";
-        try {
-            var res = await fetch("/api/plots/" + currentPlotId + "/assess", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ crop: crop })
-            });
-            var data = await res.json();
-            if (!data.success) return alert(data.message || "Assessment failed");
-            var suit = data.suitability || {};
-            var box = el("assessment-result");
-            if (box) box.style.display = "block";
-            if (el("suit-badge")) el("suit-badge").textContent = suit.suitability_class || "—";
-            if (el("res-score")) el("res-score").textContent = suit.score != null ? suit.score : "—";
-            if (el("res-limit")) el("res-limit").textContent = suit.most_limiting || "—";
-            if (el("res-recs")) el("res-recs").textContent = suit.recommendations || "";
-            if (el("res-plain")) el("res-plain").textContent = suit.limiting_plain || "";
-            if (el("res-trust")) el("res-trust").textContent = [suit.soil_trust_note,
-                suit.points_planned ? "Sampled " + suit.points_used + " of " + suit.points_planned + " planned points." : "",
-                suit.coverage, suit.range_note, suit.climate_note].filter(Boolean).join(" ");
-            changed();
-        } catch (e) {
-            alert("Assessment failed");
-        }
+    // Called after a parcel was deleted: stop pointing at it and wipe what it drew on the map.
+    function forgetPlot(id) {
+        if (String(currentPlotId) !== String(id)) return;
+        currentPlotId = null;
+        window.AGRILAND_CURRENT_PLOT_ID = null;
+        clearPoints();
+        drawSamplingPoints([]);
+        var box = el("soil-readings-list");
+        if (box) box.textContent = "Save a parcel first, then take a reading.";
+        var planBtn = el("btn-plan-sampling");
+        if (planBtn) planBtn.disabled = true;
     }
 
-    // ---------------------------------------------------------------- investment (step 6 of the flow)
-    function money(v) { return v == null ? "—" : Number(v).toLocaleString() + " UGX"; }
-
-    function invStatus(msg, kind) {
-        var n = el("inv-status");
-        if (!n) return;
-        n.textContent = msg || "";
-        n.className = "small mt-2 " + (kind === "error" ? "text-danger" : "text-muted");
-    }
-
-    async function loadAssessedCrops() {
-        var sel = el("inv-crop");
-        if (!sel) return;
-        sel.textContent = "";
-        function opt(value, text) { var o = document.createElement("option"); o.value = value; o.textContent = text; sel.appendChild(o); }
-        if (!currentPlotId) { opt("", "Select a parcel on the Map tab"); return; }
-        try {
-            var res = await fetch("/api/plots/" + currentPlotId + "/assessments");
-            var data = await res.json();
-            var list = data.success ? data.assessments : [];
-            if (!list.length) { opt("", "Run the suitability step first"); return; }
-            list.forEach(function (a) { opt(a.crop, a.crop + " (class " + a.suitability_class + ")"); });
-        } catch (e) { opt("", "Could not load crops"); }
-    }
-
-    function renderInvestment(inv) {
-        var box = el("investment-result");
-        if (!box || !inv) return;
-        box.style.display = "block";
-        var reco = el("inv-reco");
-        reco.textContent = inv.recommendation || "—";
-        reco.className = "badge fs-6 " + (inv.level === "good" ? "bg-success" : (inv.level === "warn" ? "bg-warning text-dark" : "bg-danger"));
-        el("inv-crop-label").textContent = inv.crop + (inv.suitability_class ? " · land class " + inv.suitability_class : "");
-        el("inv-total").textContent = money(inv.total_investment);
-        el("inv-revenue").textContent = money(inv.projected_revenue);
-        el("inv-profit").textContent = money(inv.net_profit);
-        el("inv-roi").textContent = inv.roi_percent != null ? inv.roi_percent + "%" : "—";
-        el("inv-payback").textContent = inv.payback_years != null ? inv.payback_years + " years" : "not reached";
-        el("inv-yield").textContent = inv.expected_yield_t != null ? inv.expected_yield_t + " t" : "—";
-        el("inv-breakdown").textContent = inv.land_prep_cost != null
-            ? "Cost: land preparation " + money(inv.land_prep_cost) + " · inputs " + money(inv.inputs_cost) +
-              " · labour " + money(inv.labour_cost) + " · equipment " + money(inv.equipment_cost) : "";
-        el("inv-rule").textContent = inv.rule || "";
-        el("inv-disclaimer").textContent = inv.disclaimer || "";
-    }
-
-    async function loadLatestInvestment() {
-        var box = el("investment-result");
-        if (box) box.style.display = "none";
-        if (!currentPlotId) return;
-        try {
-            var res = await fetch("/api/plots/" + currentPlotId + "/investment");
-            var data = await res.json();
-            var crop = (el("inv-crop") || {}).value;
-            var rows = data.success ? data.investments : [];
-            var mine = rows.filter(function (r) { return !crop || r.crop === crop; })[0] || rows[0];
-            if (mine) renderInvestment(mine);
-        } catch (e) {}
-    }
-
-    async function runInvestment() {
-        if (!currentPlotId) return invStatus("Select or save a parcel first.", "error");
-        var crop = (el("inv-crop") || {}).value;
-        if (!crop) return invStatus("Run the suitability step first: it decides which crops can be costed.", "error");
-        invStatus("Calculating…");
-        try {
-            var res = await fetch("/api/plots/" + currentPlotId + "/investment", {
-                method: "POST", headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ crop: crop })
-            });
-            var data = await res.json();
-            if (!data.success) return invStatus(data.message || "Could not calculate.", "error");
-            invStatus("");
-            renderInvestment(data.investment);
-            changed();
-        } catch (e) { invStatus("Network error. Try again.", "error"); }
-    }
-
-    window._agrilandLoadInvestment = async function () { await loadAssessedCrops(); await loadLatestInvestment(); };
-    window._agrilandLoadClimate = loadClimate;
-    window.AgrilandSelectPlot = function (id) { return loadPlot(id); };
+    window.AgrilandMap = {
+        forgetPlot: forgetPlot,
+        loadPlotsList: loadPlotsList,
+        loadPlot: loadPlot,
+        loadSamplingPoints: loadSamplingPoints,
+        loadSoilReadings: loadSoilReadings,
+        loadClimate: loadClimate
+    };
 
     document.addEventListener("agriland:synced", function () { loadPlotsList(); });
-    document.addEventListener("agriland:plot-changed", function () {
-        if (window._agrilandLoadInvestment) window._agrilandLoadInvestment();
-        var res = el("assessment-result"), inv = el("investment-result");
-        if (res) res.style.display = "none";
-        if (inv) inv.style.display = "none";
-    });
 
     document.addEventListener("DOMContentLoaded", function () {
         if (!el("map")) return;
@@ -897,9 +796,6 @@
         if (el("btn-disarm-device")) el("btn-disarm-device").addEventListener("click", disarmDevice);
         var gpsb = el("btn-soil-gps");
         if (gpsb) gpsb.addEventListener("click", attachSoilGps);
-        if (el("btn-assess")) el("btn-assess").addEventListener("click", runAssessment);
-        if (el("btn-invest")) el("btn-invest").addEventListener("click", runInvestment);
-        if (el("inv-crop")) el("inv-crop").addEventListener("change", loadLatestInvestment);
         loadPlotsList();
         refreshUI();
     });

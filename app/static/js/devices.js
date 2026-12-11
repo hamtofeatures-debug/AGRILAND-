@@ -125,5 +125,5 @@
     });
   });
 
-  window.AgrilandDevices = { refresh: refresh, register: register, selected: selected, list: function () { return devices; } };
+  window.AgrilandDevices = { refresh: refresh, register: register, selected: selected, select: select, list: function () { return devices; } };
 })();

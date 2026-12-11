@@ -85,7 +85,6 @@
     if (navAdmin) navAdmin.style.display = window.AGRILAND_IS_ADMIN ? '' : 'none';
     if (user && window.AgrilandOffline) AgrilandOffline.init(user.id);
     restoreDevice();
-    if (window.AgrilandWorkflow) window.AgrilandWorkflow.refresh();   // select the newest parcel and draw the step bars
   }
 
   function showAuth(msg) {

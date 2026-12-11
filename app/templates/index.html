@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="theme-color" content="#0f4a22">
+    <script src="{{ static_v('js/theme.js') }}"></script>
     <title>{{ app_name }} · {{ app_tagline }}</title>
     <link rel="manifest" href="{{ static_v('manifest.json') }}">
     <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='img/logo.svg') }}">
@@ -16,6 +17,7 @@
     <link rel="stylesheet" href="{{ static_v('vendor/leaflet/leaflet.css') }}">
     <link rel="stylesheet" href="{{ static_v('css/agriland.css') }}">
     <link rel="stylesheet" href="{{ static_v('css/spora-overlay.css') }}">
+    <link rel="stylesheet" href="{{ static_v('css/settings.css') }}">
     <script type="application/json" id="agriland-config">{{ {'lat': default_lat, 'lng': default_lng, 'zoom': default_zoom, 'region': region_name}|tojson }}</script>
 </head>
 <body class="has-bottom-nav">
@@ -49,9 +51,10 @@
             <span>AGRILAND</span>
         </a>
         <div class="app-actions">
-            <button type="button" class="icon-btn" id="btn-my-location" title="Locate" aria-label="Locate">
-                <i class="fa-solid fa-location-crosshairs"></i>
-            </button>
+            <a class="icon-btn" href="#" data-view="settings" id="btn-settings" title="Settings" aria-label="Settings">
+                <i class="fa-solid fa-gear"></i>
+                <span class="ss-dot" id="ss-dot" style="display:none;"></span>
+            </a>
         </div>
     </div>
 </header>
@@ -66,25 +69,28 @@
             </div>
         </section>
         <div class="card card-custom p-3 mb-3" id="home-stepper">
-            <div class="d-flex align-items-center mb-2">
-                <div class="fw-semibold flex-grow-1" id="wf-home-title">Your assessment</div>
-                <span class="small text-muted" id="wf-home-count"></span>
+            <div class="small text-muted mb-2">Your progress</div>
+            <div class="d-flex flex-wrap gap-2 small" id="stepper-steps">
+                <span class="badge bg-secondary" data-step="map">1 Map</span>
+                <span class="badge bg-secondary" data-step="sampling">2 Sampling plan</span>
+                <span class="badge bg-secondary" data-step="soil">3 Soil</span>
+                <span class="badge bg-secondary" data-step="assess">4 Suitability</span>
+                <span class="badge bg-secondary" data-step="enterprise">5 Enterprise</span>
+                <span class="badge bg-secondary" data-step="investment">6 Investment</span>
+                <span class="badge bg-secondary" data-step="passport">7 Passport</span>
             </div>
-            <div class="wf-strip" data-wf></div>
-            <button type="button" class="btn btn-custom-green w-100 mt-2" id="wf-home-next" data-view="map">
-                <i class="fa-solid fa-location-dot me-1"></i> Map your first parcel
-            </button>
+            <div class="small text-muted mt-2" id="stepper-hint">Start by mapping a parcel.</div>
         </div>
         <div class="tiles">
-            <a class="tile" href="#" data-view="map"><span class="tile-ic"><i class="fa-solid fa-location-dot"></i></span>Map &amp; plan</a>
-            <a class="tile" href="#" data-view="scanner"><span class="tile-ic"><i class="fa-solid fa-qrcode"></i></span>SoilScan</a>
-            <a class="tile" href="#" data-view="soil"><span class="tile-ic"><i class="fa-solid fa-flask-vial"></i></span>Soil</a>
-            <a class="tile" href="#" data-view="climate"><span class="tile-ic"><i class="fa-solid fa-cloud-sun-rain"></i></span>Climate</a>
-            <a class="tile" href="#" data-view="assess"><span class="tile-ic"><i class="fa-solid fa-chart-column"></i></span>Suitability</a>
+            <a class="tile" href="#" data-view="map"><span class="tile-ic"><i class="fa-solid fa-location-dot"></i></span>Map Parcel</a>
+            <a class="tile" href="#" data-view="sampling"><span class="tile-ic"><i class="fa-solid fa-flask-vial"></i></span>Test Soil</a>
+            <a class="tile" href="#" data-view="assess"><span class="tile-ic"><i class="fa-solid fa-check-double"></i></span>Suitability</a>
             <a class="tile" href="#" data-view="enterprise"><span class="tile-ic"><i class="fa-solid fa-tractor"></i></span>Enterprise</a>
-            <a class="tile" href="#" data-view="investment"><span class="tile-ic"><i class="fa-solid fa-coins"></i></span>Investment</a>
-            <a class="tile" href="#" data-view="reports"><span class="tile-ic"><i class="fa-solid fa-id-card"></i></span>Passport</a>
-            <a class="tile" href="#" id="tile-spora"><span class="tile-ic"><i class="fa-solid fa-sparkles"></i></span>SPORA AI</a>
+            <a class="tile" href="#" data-view="investment"><span class="tile-ic"><i class="fa-solid fa-calculator"></i></span>Investment</a>
+            <a class="tile" href="#" data-view="passport"><span class="tile-ic"><i class="fa-solid fa-passport"></i></span>Passport</a>
+            <a class="tile" href="#" data-view="scanner"><span class="tile-ic"><i class="fa-solid fa-qrcode"></i></span>Scan SoilScan</a>
+            <a class="tile" href="#" data-view="reports"><span class="tile-ic"><i class="fa-solid fa-chart-column"></i></span>Reports</a>
+            <a class="tile" href="#" id="tile-spora"><span class="tile-ic tile-ai"><img src="{{ url_for('static', filename='img/spora-icon.svg') }}" alt=""></span>SPORA AI</a>
             <a class="tile" href="#" data-view="admin" id="tile-admin" style="display:none;"><span class="tile-ic"><i class="fa-solid fa-user-shield"></i></span>Admin</a>
         </div>
         <div class="stat-row">
@@ -105,6 +111,52 @@
     </section>
 
     
+
+    <section id="view-parcel" class="app-view" style="display:none;">
+        <div class="card card-custom p-3 mb-3">
+            <div class="d-flex align-items-center gap-3">
+                <div class="farm-thumb" style="width:70px;height:60px"></div>
+                <div class="min-w-0">
+                    <h4 class="mb-0 text-break" id="parcel-name">Parcel</h4>
+                    <div class="small text-muted" id="parcel-loc"></div>
+                    <div class="mt-1"><span class="badge bg-secondary" id="parcel-code">P-0000</span></div>
+                </div>
+            </div>
+            <div class="row g-2 text-center mt-2">
+                <div class="col-4"><div class="metric py-2"><div class="k">Area</div><div class="fw-bold fs-5 text-success"><span id="parcel-ha">0.00</span> ha</div></div></div>
+                <div class="col-4"><div class="metric py-2"><div class="k">Acres</div><div class="fw-bold fs-5" id="parcel-acres">0.00</div></div></div>
+                <div class="col-4"><div class="metric py-2"><div class="k">Perimeter</div><div class="fw-bold fs-5"><span id="parcel-perim">0</span> m</div></div></div>
+            </div>
+        </div>
+
+        <div class="tiles mb-3" style="grid-template-columns: repeat(3, 1fr)">
+            <a class="tile" href="#" data-view="sampling"><span class="tile-ic"><i class="fa-solid fa-microchip"></i></span>Sampling Plan</a>
+            <a class="tile" href="#" data-view="details"><span class="tile-ic"><i class="fa-solid fa-vial"></i></span>Soil Details</a>
+            <a class="tile" href="#" data-view="assess"><span class="tile-ic"><i class="fa-solid fa-check-double"></i></span>Suitability</a>
+            <a class="tile" href="#" data-view="enterprise"><span class="tile-ic"><i class="fa-solid fa-tractor"></i></span>Enterprise</a>
+            <a class="tile" href="#" data-view="investment"><span class="tile-ic"><i class="fa-solid fa-calculator"></i></span>Investment</a>
+            <a class="tile" href="#" data-view="passport"><span class="tile-ic"><i class="fa-solid fa-passport"></i></span>Passport</a>
+        </div>
+        <button type="button" class="btn btn-outline-success w-100 mb-3 ask-spora" data-spora-ask="What is my next step?"><img src="{{ url_for('static', filename='img/spora-icon.svg') }}" alt=""> Ask SPORA about this parcel</button>
+
+        <div class="card card-custom p-3 mb-3">
+            <div class="d-flex justify-content-between align-items-center mb-2">
+                <h6 class="fw-bold mb-0"><i class="fa-solid fa-vial text-success me-2"></i>Soil &amp; site data</h6>
+                <span class="badge bg-secondary" id="parcel-soil-badge">No data yet</span>
+            </div>
+            <div class="sensor-list mt-0" id="parcel-soil-list"></div>
+            <div class="small text-muted mt-2">Source: <span class="badge bg-info text-dark" id="parcel-soil-source">Not available</span>
+                <span id="parcel-soil-hint"></span></div>
+        </div>
+
+        <div class="card card-custom p-3 mb-3">
+            <h6 class="fw-bold mb-2"><i class="fa-solid fa-map-location-dot text-success me-2"></i>Boundary</h6>
+            <div id="parcel-map" class="map-box"></div>
+        </div>
+
+        <button type="button" class="btn btn-outline-danger w-100 mb-3" id="btn-delete-parcel"><i class="fa-regular fa-trash-can me-1"></i> Delete this parcel</button>
+    </section>
+
     <section id="view-scanner" class="app-view" style="display:none;">
         <div class="section-head"><h5>My SoilScan devices</h5><span class="text-muted small">Register · key · status</span></div>
 
@@ -135,13 +187,12 @@
         <div class="card card-custom p-3">
             <div class="fw-semibold mb-1">Device used for typed readings</div>
             <div id="connected-device-label" class="text-muted">No device linked</div>
-            <button type="button" class="btn btn-outline-success w-100 mt-2" data-view="soil">
-                Continue to soil test
+            <button type="button" class="btn btn-outline-success w-100 mt-2" data-view="sampling">
+                Continue to sampling plan
             </button>
         </div>
     </section>
     <section id="view-map" class="app-view" style="display:none;">
-        <div class="wf-strip" data-wf></div>
         <div class="section-head"><h5>Map parcel</h5><span class="text-muted small">{{ region_name }}</span></div>
         <p class="text-muted small mb-2">
             Tap the map to drop each corner, or walk the boundary and tap <strong>Add my GPS corner</strong>. Drag a corner to adjust it.
@@ -178,29 +229,19 @@
                 <label class="form-label small text-muted mb-1">Owner / investor</label>
                 <input type="text" class="form-control" id="owner-name" placeholder="Full name">
             </div>
+            <div class="mb-2">
+                <label class="form-label small text-muted mb-1">Sub-county</label>
+                <input type="text" class="form-control" id="subregion" placeholder="e.g. Bungatira" maxlength="100">
+            </div>
             <div class="row g-2 mb-2">
                 <div class="col-6">
                     <label class="form-label small text-muted mb-1">Country</label>
                     <input type="text" class="form-control" id="country" placeholder="Uganda">
                 </div>
                 <div class="col-6">
-                    <label class="form-label small text-muted mb-1">District</label>
-                    <input type="text" class="form-control" id="region" placeholder="Gulu" maxlength="100">
+                    <label class="form-label small text-muted mb-1">Region</label>
+                    <input type="text" class="form-control" id="region" placeholder="Gulu">
                 </div>
-            </div>
-            <div class="row g-2 mb-2">
-                <div class="col-6">
-                    <label class="form-label small text-muted mb-1">Sub-county</label>
-                    <input type="text" class="form-control" id="subregion" maxlength="100">
-                </div>
-                <div class="col-6">
-                    <label class="form-label small text-muted mb-1">Parish</label>
-                    <input type="text" class="form-control" id="parish" maxlength="100">
-                </div>
-            </div>
-            <div class="mb-2">
-                <label class="form-label small text-muted mb-1">Village</label>
-                <input type="text" class="form-control" id="village" maxlength="100">
             </div>
             <div class="row g-2 mb-2">
                 <div class="col-6">
@@ -219,14 +260,99 @@
             <button type="button" id="btn-save-plot" class="btn btn-custom-green btn-app" disabled>
                 <i class="fa-solid fa-floppy-disk me-1"></i> Save parcel
             </button>
-            <div class="form-text text-center mt-2">Add at least 3 corners to save.</div>
+            <div class="form-text text-center mt-2">Add at least 3 corners to save. After saving, the sampling plan opens so you can test the soil.</div>
             <div id="save-status" class="status-message mt-2"></div>
         </div>
     </section>
 
-<section id="view-soil" class="app-view" style="display:none;">
-        <div class="wf-strip" data-wf></div>
+
+    <section id="view-sampling" class="app-view" style="display:none;">
+        <div id="sampling-notice" class="alert alert-success small" style="display:none;"></div>
+        <div class="section-head"><h5>Sampling plan</h5><span class="text-muted small">Soil survey &amp; SoilScan</span></div>
+        <p class="text-muted small mb-2">Parcel: <strong id="sampling-parcel">No parcel selected</strong> <span id="sampling-size"></span></p>
+
+        <div class="card card-custom p-3 mb-3">
+            <div class="fw-semibold mb-1"><i class="fa-solid fa-vial-circle-check me-1 text-success"></i> Two ways to give the soil data</div>
+            <div class="small text-muted mb-2">Take a <b>SoilScan reading</b> at each sampling point, or <b>enter the soil details by hand</b>. Typed values are used but marked not verified.</div>
+            <div class="action-grid">
+                <button type="button" class="btn btn-custom-green" id="btn-generate-plan"><i class="fa-solid fa-wand-magic-sparkles me-1"></i> Generate grid plan</button>
+                <button type="button" class="btn btn-outline-dark" data-view="details"><i class="fa-solid fa-flask me-1"></i> Soil details (by hand)</button>
+            </div>
+            <div class="small mt-2" id="sampling-status" role="status"></div>
+        </div>
+
+        <div class="card card-custom p-3 mb-3" id="nearest-card" style="display:none;">
+            <div class="d-flex flex-wrap align-items-center gap-2">
+                <button type="button" id="btn-nearest" class="btn btn-custom-green"><i class="fa-solid fa-location-crosshairs me-1"></i> Find my nearest point (GPS)</button>
+                <span class="small text-muted">Stand in the field and tap. You are taken straight to the closest sampling point.</span>
+            </div>
+            <div id="nearest-result" class="mt-2"></div>
+        </div>
+
+        <div class="card card-custom p-3 mb-3">
+            <h6 class="fw-bold">Sampling locations</h6>
+            <div id="sampling-empty" class="text-muted small">No sampling points yet. Tap <b>Generate grid plan</b>.</div>
+            <div class="table-responsive" id="sampling-table-wrap" style="display:none;">
+                <table class="table table-hover align-middle table-stack mb-0">
+                    <thead class="table-light"><tr><th>Point</th><th>Coordinates</th><th>Readings</th><th>Action</th></tr></thead>
+                    <tbody id="sampling-rows"></tbody>
+                </table>
+            </div>
+        </div>
+
+        <div class="d-grid gap-2">
+            <button type="button" class="btn btn-primary" data-view="assess">Continue to suitability <i class="fa-solid fa-arrow-right ms-1"></i></button>
+            <button type="button" class="btn btn-outline-secondary" data-view="parcel">Back to parcel</button>
+            <button type="button" class="btn btn-outline-success ask-spora" data-spora-ask="What is my next step?"><img src="{{ url_for('static', filename='img/spora-icon.svg') }}" alt=""> Ask SPORA what to do next</button>
+        </div>
+    </section>
+
+    <section id="view-soil" class="app-view" style="display:none;">
         <div class="section-head"><h5>SoilScan</h5><span class="text-muted small">Mini · Manual · Lab</span></div>
+        <div class="text-muted small mb-2" id="soil-point-info">Choose a sampling point on the Sampling plan screen.</div>
+
+        <div class="d-flex align-items-center gap-2 mb-2 flex-wrap" id="ss-chip-row">
+            <span class="badge rounded-pill bg-secondary" id="ss-chip">SoilScan not connected</span>
+            <a href="#" data-view="setsoilscan" class="small" id="ss-chip-link">Open Settings</a>
+            <button type="button" class="btn btn-sm btn-outline-success" id="btn-ss-reconnect" style="display:none;">Reconnect</button>
+        </div>
+        <div class="alert alert-warning small py-2" id="ss-live-banner" style="display:none;"></div>
+
+        <div class="card card-custom p-3 mb-3" id="ss-live-card">
+            <div class="alert alert-warning small" id="ss-secure-warn-soil" style="display:none;">
+                <strong>This page is not secure (HTTPS).</strong> Phones and browsers only allow Bluetooth, USB and GPS on HTTPS pages (or <code>localhost</code>). Open AGRILAND through an HTTPS address, or type the readings by hand below.
+            </div>
+
+            <div id="ss-dev-card" class="device-card" style="display:none;">
+                <span class="ok-ic"><i class="fa-solid fa-check"></i></span>
+                <div class="flex-grow-1">
+                    <div class="fw-bold">Device Connected</div>
+                    <div class="small text-muted">(<span id="ss-dev-name">SoilScan</span><span id="ss-dev-meta"></span>)</div>
+                </div>
+                <span id="ss-cal-badge" class="badge" style="display:none;"></span>
+            </div>
+            <div class="alert mt-2 mb-0 small" id="ss-cal-warn" style="display:none;"></div>
+            <div class="small text-muted" id="ss-notconnected">Connect your SoilScan in Settings to read it here, or type the readings by hand below.</div>
+
+            <div class="sensor-list read-grid" id="ss-live-rows"></div>
+            <button type="button" id="btn-ss-readall" class="btn btn-outline-success w-100 mt-2" disabled><i class="fa-solid fa-bolt me-1"></i> Read all four</button>
+            <div class="form-check mt-2">
+                <input class="form-check-input" type="checkbox" id="ss-autosave">
+                <label class="form-check-label small" for="ss-autosave">Save automatically after &ldquo;Read all&rdquo;</label>
+            </div>
+
+            <div class="gps-row">
+                <span class="ic"><i class="fa-solid fa-location-dot"></i></span>
+                <div class="flex-grow-1"><div class="fw-semibold small">GPS Point</div><div id="ss-gps-point" class="small text-muted">Waiting for GPS...</div></div>
+                <span class="check-pill" id="ss-gps-check"><i class="fa-solid fa-satellite-dish"></i></span>
+            </div>
+
+            <button type="button" id="btn-ss-save" class="btn btn-custom-green btn-app mt-3"><i class="fa-solid fa-floppy-disk me-1"></i> Save Reading</button>
+            <div id="ss-cal-pill" class="cal-pill"><i class="fa-regular fa-circle"></i> Connect a SoilScan to check its calibration</div>
+            <div class="small mt-2" id="ss-live-status" role="status"></div>
+            <div class="small text-muted text-center mt-2"><i class="fa-solid fa-shield-halved text-success me-1"></i>The system verifies each reading automatically: calibrated SoilScan, plausible values and taken at the planned point.</div>
+            <div class="small text-muted text-center mt-1" id="ss-live-help">Put the probe in the soil, tap a row to read it, then save. Each reading is stored against the sampling point you choose below.</div>
+        </div>
 
         <div class="device-card mb-3" id="soilscan-device-card">
             <div class="ok-ic"><i class="fa-solid fa-microchip"></i></div>
@@ -238,37 +364,39 @@
         </div>
 
         <div class="card card-custom p-3 mb-3" id="arm-card">
-            <div class="fw-semibold mb-1"><i class="fa-solid fa-wifi me-1 text-success"></i> Take a reading with your SoilScan</div>
-            <div class="small text-muted mb-2">Choose the planned sampling point, stand on it, tap <b>Connect SoilScan</b>, then press the button on the device. The reading arrives here by Wi-Fi and is checked automatically (calibration, GPS distance, value ranges).</div>
+            <div class="fw-semibold mb-1"><i class="fa-solid fa-wifi me-1 text-success"></i> Using a Wi-Fi SoilScan instead?</div>
+            <div class="small text-muted mb-2">Tap <strong>Connect device</strong>, then press the button on the SoilScan. Your phone's GPS position is saved with the reading.</div>
             <label class="form-label small text-muted">Sampling point</label>
             <select class="form-select mb-2" id="soil-point"><option value="">No specific point</option></select>
             <div class="d-flex gap-2">
-                <button type="button" class="btn btn-custom-green flex-fill" id="btn-arm-device"><i class="fa-solid fa-satellite-dish me-1"></i> Connect SoilScan</button>
+                <button type="button" class="btn btn-custom-green flex-fill" id="btn-arm-device"><i class="fa-solid fa-plug me-1"></i> Connect device</button>
                 <button type="button" class="btn btn-outline-secondary" id="btn-disarm-device" style="display:none;">Cancel</button>
             </div>
             <div class="small mt-2" id="arm-status"></div>
         </div>
 
         <div class="card card-custom p-3 mb-3">
-            <div class="fw-semibold mb-1">Or enter a reading by hand</div>
-            <div class="small text-muted mb-2">Typed or phone-relayed readings are used, but marked <b>not verified</b>. Only a reading uploaded by the SoilScan itself can be verified automatically.</div>
+            <h6 class="fw-bold"><i class="fa-solid fa-location-crosshairs text-success me-2"></i>Location check</h6>
+            <div id="soil-loc-line" class="mb-1 small text-muted">Choose a sampling point to see where it is.</div>
+            <div id="soil-loc-dist" class="fw-semibold"></div>
+            <button type="button" id="soil-loc-retry" class="btn btn-sm btn-outline-secondary mt-2">Check my position</button>
+            <div id="soil-map" class="map-box mt-3"></div>
+            <div class="small text-muted mt-2"><span class="text-danger">&#9679;</span> this point &nbsp; <span class="text-secondary">&#9679;</span> other points &nbsp; <span class="text-primary">&#9679;</span> you</div>
+        </div>
+
+        <div class="card card-custom p-3 mb-3">
+            <div class="fw-semibold mb-1"><i class="fa-solid fa-pen-to-square me-2 text-success"></i>Enter or edit values by hand</div>
+            <div class="small text-muted mb-2">Typed readings are always used, but marked <b>not verified</b>.</div>
             <div class="row g-2 mb-2">
                 <div class="col-6">
                     <label class="form-label small text-muted">Mode</label>
                     <select class="form-select" id="soil-mode">
-                        <option value="Direct Probe">SoilScan reading (relayed)</option>
                         <option value="Manual" selected>Manual entry</option>
                         <option value="Lab Analysis">Lab Analysis</option>
                     </select>
                 </div>
-                <div class="col-6">
-                    <label class="form-label small text-muted">How it reached the phone</label>
-                    <select class="form-select" id="soil-connection">
-                        <option value="Manual" selected>Manual</option>
-                        <option value="Bluetooth">Bluetooth</option>
-                        <option value="USB">USB</option>
-                        <option value="Wi-Fi">Wi-Fi</option>
-                    </select>
+                <div class="col-6" style="display:none;">
+                    <select class="form-select" id="soil-connection"><option value="Manual" selected>Manual</option></select>
                 </div>
             </div>
             <div class="d-flex gap-2 mb-3">
@@ -344,12 +472,70 @@
         <div id="soil-readings-list" class="mb-3">
             <div class="text-muted small">Save a parcel first, then take a reading.</div>
         </div>
+        <div class="d-grid gap-2 mb-3">
+            <button type="button" class="btn btn-outline-success" data-view="sampling"><i class="fa-solid fa-arrow-left me-1"></i> Back to sampling plan</button>
+            <button type="button" class="btn btn-primary" data-view="assess">Continue to suitability <i class="fa-solid fa-arrow-right ms-1"></i></button>
+        </div>
     </section>
 
-    <section id="view-climate" class="app-view" style="display:none;">
-        <div class="wf-strip" data-wf></div>
-        <div class="section-head"><h5>Climate</h5><span class="text-muted small">Step 5 · rainfall &amp; temperature</span></div>
-        <p class="text-muted small mb-2">Filled automatically from the parcel location when you save it. Real data or "Not available": nothing is guessed.</p>
+    <section id="view-details" class="app-view" style="display:none;">
+        <div class="section-head"><h5>Soil &amp; site details</h5><span class="text-muted small" id="details-parcel"></span></div>
+        <div class="alert alert-info small"><i class="fa-solid fa-circle-info me-1"></i>
+            Everything here is <strong>optional</strong>. Leave a box empty if you do not have that information: it is recorded as <strong>Not available</strong> and nothing is guessed.
+            Values you type are marked &ldquo;not verified&rdquo;. A calibrated SoilScan reading is verified by the system.
+        </div>
+        <div class="card card-custom p-3 p-md-4 mb-3">
+            <h6 class="text-success fw-bold">Soil</h6>
+            <div class="row">
+                <div class="col-12 col-md-6 mb-3"><label class="form-label small fw-semibold">Soil pH</label>
+                    <input type="number" step="0.01" min="0" max="14" inputmode="decimal" id="det-ph" class="form-control" placeholder="Not available"></div>
+                <div class="col-12 col-md-6 mb-3"><label class="form-label small fw-semibold">Soil moisture (%)</label>
+                    <input type="number" step="0.1" min="0" max="100" inputmode="decimal" id="det-moisture" class="form-control" placeholder="Not available"></div>
+            </div>
+            <div class="row">
+                <div class="col-12 col-md-6 mb-3"><label class="form-label small fw-semibold">Soil texture</label>
+                    <select id="det-texture" class="form-select">
+                        <option value="">Not available</option>
+                        <option value="loam">Loam</option>
+                        <option value="sandy loam">Sandy loam</option>
+                        <option value="clay loam">Clay loam</option>
+                        <option value="clay">Clay</option>
+                        <option value="sandy">Sandy</option>
+                    </select></div>
+                <div class="col-12 col-md-6 mb-3"><label class="form-label small fw-semibold">Drainage</label>
+                    <select id="det-drainage" class="form-select">
+                        <option value="">Not available</option>
+                        <option value="Well Drained">Well drained</option>
+                        <option value="Moderate">Moderate</option>
+                        <option value="Poorly Drained">Poorly drained</option>
+                    </select></div>
+            </div>
+            <div class="row">
+                <div class="col-12 col-md-4 mb-3"><label class="form-label small fw-semibold">Nitrogen (ppm)</label>
+                    <input type="number" step="0.1" min="0" inputmode="decimal" id="det-n" class="form-control" placeholder="Not available"></div>
+                <div class="col-12 col-md-4 mb-3"><label class="form-label small fw-semibold">Phosphorus (ppm)</label>
+                    <input type="number" step="0.1" min="0" inputmode="decimal" id="det-p" class="form-control" placeholder="Not available"></div>
+                <div class="col-12 col-md-4 mb-3"><label class="form-label small fw-semibold">Potassium (ppm)</label>
+                    <input type="number" step="0.1" min="0" inputmode="decimal" id="det-k" class="form-control" placeholder="Not available"></div>
+            </div>
+            <h6 class="text-success fw-bold mt-2">Site</h6>
+            <div class="row">
+                <div class="col-12 col-md-6 mb-3"><label class="form-label small fw-semibold">Soil depth (cm)</label>
+                    <input type="number" step="1" min="0" max="500" inputmode="decimal" id="det-depth" class="form-control" placeholder="Not available"></div>
+                <div class="col-12 col-md-6 mb-3"><label class="form-label small fw-semibold">Annual rainfall (mm)</label>
+                    <input type="number" step="1" min="0" max="12000" inputmode="decimal" id="det-rain" class="form-control" placeholder="Not available"></div>
+            </div>
+            <button type="button" id="btn-save-details" class="btn btn-custom-green btn-app"><i class="fa-solid fa-floppy-disk me-1"></i> Save details</button>
+            <div id="details-status" class="small mt-2" role="status"></div>
+        </div>
+        <div class="d-grid gap-2 mb-3">
+            <button type="button" class="btn btn-outline-success" data-view="sampling"><i class="fa-solid fa-arrow-left me-1"></i> Back to sampling plan</button>
+            <button type="button" class="btn btn-primary" data-view="assess">Continue to suitability <i class="fa-solid fa-arrow-right ms-1"></i></button>
+        </div>
+    </section>
+
+<section id="view-assess" class="app-view" style="display:none;">
+        <div class="section-head"><h5>Crop suitability</h5><span class="text-muted small" id="assess-parcel"></span></div>
         <div class="card card-custom p-3 mb-3" id="climate-card">
             <div class="fw-semibold mb-1"><i class="fa-solid fa-cloud-sun-rain me-1 text-success"></i> Climate of this parcel</div>
             <div id="climate-line" class="mb-1">Select a parcel to see its climate.</div>
@@ -369,12 +555,6 @@
             </div>
             <div id="climate-status" class="small mt-2" role="status"></div>
         </div>
-        <button type="button" class="btn btn-custom-green btn-app" data-view="assess"><i class="fa-solid fa-chart-column me-1"></i> Next: Suitability</button>
-    </section>
-
-<section id="view-assess" class="app-view" style="display:none;">
-        <div class="wf-strip" data-wf></div>
-        <div class="section-head"><h5>Suitability</h5><span class="text-muted small">Step 6 · FAO land qualities</span></div>
         <div class="card card-custom p-3 mb-3">
             <label class="form-label small text-muted">Crop (Land Utilisation Type)</label>
             <select class="form-select mb-3" id="crop-select">
@@ -389,30 +569,61 @@
             <button type="button" id="btn-assess" class="btn btn-custom-green btn-app">
                 <i class="fa-solid fa-wand-magic-sparkles me-1"></i> Run assessment
             </button>
+            <div class="small mt-2" id="assess-status" role="status"></div>
         </div>
-        <div id="assessment-result" class="card card-custom p-3" style="display:none;">
-            <div class="d-flex align-items-center gap-2 mb-2">
-                <span class="badge bg-success fs-5" id="suit-badge">S2</span>
-                <span class="text-muted small">FAO Land Qualities</span>
+        <div id="assessment-result" style="display:none;">
+            <div class="banner crop"></div>
+            <div class="px-3" style="margin-top:-34px; position:relative; z-index:2;">
+                <div class="crop-pill" style="margin-top:0">
+                    <span class="lf"><i class="fa-solid fa-leaf"></i></span>
+                    <div>
+                        <div class="fw-bold" id="res-crop-title">Crop assessed</div>
+                        <div class="small text-muted" id="res-crop-sub"></div>
+                    </div>
+                </div>
             </div>
-            <div class="row g-2 small">
-                <div class="col-6"><span class="text-muted">Score</span><div class="fw-bold" id="res-score">—</div></div>
-                <div class="col-6"><span class="text-muted">Limiting</span><div class="fw-bold" id="res-limit">—</div></div>
+            <div class="result-card">
+                <div class="alert alert-warning small mb-2" id="res-nodata" style="display:none;"></div>
+                <ul class="checklist" id="res-checklist"></ul>
+                <div class="small text-muted mt-1 px-1" id="res-nutrients"></div>
+                <div class="score-box" id="res-score-box">
+                    <div class="small text-muted">Suitability Score</div>
+                    <div class="num"><span id="res-score">0</span>%</div>
+                    <div class="progress-g"><i id="res-score-bar" style="width:0%"></i></div>
+                    <div class="small text-muted mt-2" id="res-known"></div>
+                </div>
+                <div class="reco mt-3" style="text-align:left; display:flex; align-items:center; gap:12px;">
+                    <span class="tile-ic" style="width:44px;height:44px;font-size:1.1rem;background:#fff"><i class="fa-solid fa-tractor"></i></span>
+                    <div>
+                        <div class="small text-muted">Recommended Enterprise</div>
+                        <div class="fw-bold" id="res-reco-name">—</div>
+                    </div>
+                </div>
+                <div class="mt-3" id="res-limits-box" style="display:none;">
+                    <div class="fw-semibold small mb-1"><i class="fa-solid fa-triangle-exclamation text-warning me-1"></i>Limiting factors</div>
+                    <ul class="small mb-0 ps-3" id="res-limits"></ul>
+                </div>
+                <p class="small mt-2 mb-1" id="res-plain"></p>
+                <p class="small text-muted mb-1" id="res-trust"></p>
+                <p class="small text-muted mt-2 mb-0" id="res-recs"></p>
             </div>
-            <p class="small mt-2 mb-1" id="res-plain"></p>
-            <p class="small text-muted mb-1" id="res-trust"></p>
-            <p class="small text-muted mt-2 mb-2" id="res-recs"></p>
-            <button type="button" id="btn-goto-enterprise" class="btn btn-warning text-dark w-100">
-                <i class="fa-solid fa-tractor me-1"></i> Next: Enterprise plan
-            </button>
+            <div id="res-others-box" style="display:none;">
+                <div class="section-head"><h5>Other crops assessed</h5></div>
+                <div class="card card-custom p-2" id="res-others"></div>
+            </div>
+            <div class="d-grid gap-2 mt-3 mb-3">
+                <button type="button" id="btn-goto-enterprise" class="btn btn-custom-green btn-app">Next: enterprise plan <i class="fa-solid fa-arrow-right ms-1"></i></button>
+                <button type="button" id="btn-assess-another" class="btn btn-outline-success"><i class="fa-solid fa-rotate me-1"></i> Assess another crop</button>
+                <button type="button" class="btn btn-outline-dark" data-view="passport"><i class="fa-solid fa-passport me-1"></i> Land Passport</button>
+                <button type="button" class="btn btn-outline-success ask-spora" data-spora-ask="What limits my farm and how do I improve it?"><img src="{{ url_for('static', filename='img/spora-icon.svg') }}" alt=""> Ask SPORA how to improve this land</button>
+            </div>
         </div>
     </section>
 
     
     
     <section id="view-enterprise" class="app-view" style="display:none;">
-        <div class="wf-strip" data-wf></div>
-        <div class="section-head"><h5>Enterprise plan</h5><span class="text-muted small">Step 7 · business on this land</span></div>
+        <div class="section-head"><h5>Enterprise plan</h5><span class="text-muted small">Business on this land</span></div>
         <div class="card card-custom p-3 mb-3">
             <p class="small text-muted">After suitability, choose the farm business type. Then review investment and passport.</p>
             <div class="mb-2">
@@ -446,53 +657,102 @@
                 <span class="text-muted small">Feasibility</span>
             </div>
             <div class="small" id="ent-result-body"></div>
-            <button type="button" class="btn btn-warning text-dark w-100 mt-2" data-view="investment">
-                <i class="fa-solid fa-coins me-1"></i> Next: Investment
+            <button type="button" class="btn btn-custom-green w-100 mt-2" data-view="investment">
+                Next: investment analysis <i class="fa-solid fa-arrow-right ms-1"></i>
             </button>
         </div>
     </section>
 
+
     <section id="view-investment" class="app-view" style="display:none;">
-        <div class="wf-strip" data-wf></div>
-        <div class="section-head"><h5>Investment</h5><span class="text-muted small">Step 8 · cost, revenue &amp; ROI (UGX)</span></div>
+        <div class="section-head"><h5>Investment analysis</h5><span class="text-muted small" id="inv-parcel"></span></div>
         <div class="card card-custom p-3 mb-3">
-            <label class="form-label small text-muted">Assessed crop</label>
-            <select class="form-select mb-2" id="inv-crop"><option value="">Run the suitability step first</option></select>
-            <div class="small text-muted mb-2">Benchmark costs, yields and prices for the parcel area, adjusted for how suitable the land is. All figures are in Uganda shillings (UGX).</div>
-            <button type="button" id="btn-invest" class="btn btn-custom-green btn-app"><i class="fa-solid fa-coins me-1"></i> Calculate investment</button>
-            <div id="inv-status" class="small mt-2" role="status"></div>
+            <label class="form-label small text-muted">Crop enterprise</label>
+            <select class="form-select mb-3" id="inv-crop">
+                <option value="Maize">Maize</option>
+                <option value="Soybeans">Soybeans</option>
+                <option value="Beans">Beans</option>
+                <option value="Rice">Rice</option>
+                <option value="Robusta Coffee">Robusta Coffee</option>
+                <option value="Wheat">Wheat</option>
+                <option value="Cassava">Cassava</option>
+            </select>
+            <button type="button" id="btn-run-investment" class="btn btn-primary btn-app"><i class="fa-solid fa-calculator me-1"></i> Calculate capital &amp; return scenarios</button>
+            <div class="small mt-2" id="inv-status" role="status"></div>
         </div>
-        <div id="investment-result" class="card card-custom p-3 mb-3" style="display:none;">
-            <div class="d-flex align-items-center gap-2 mb-2">
-                <span class="badge fs-6" id="inv-reco">—</span>
-                <span class="text-muted small" id="inv-crop-label"></span>
+        <div id="investment-result" style="display:none;">
+            <div class="card card-custom p-3 mb-3">
+                <div class="d-flex justify-content-between align-items-center mb-1">
+                    <div class="fw-bold" id="inv-title">—</div>
+                    <span class="badge bg-secondary" id="inv-currency">UGX</span>
+                </div>
+                <div id="inv-chart"></div>
             </div>
-            <div class="row g-2 small">
-                <div class="col-6"><span class="text-muted">Total cost</span><div class="fw-bold" id="inv-total">—</div></div>
-                <div class="col-6"><span class="text-muted">Expected revenue</span><div class="fw-bold" id="inv-revenue">—</div></div>
-                <div class="col-6"><span class="text-muted">Net profit</span><div class="fw-bold" id="inv-profit">—</div></div>
-                <div class="col-6"><span class="text-muted">ROI</span><div class="fw-bold" id="inv-roi">—</div></div>
-                <div class="col-6"><span class="text-muted">Payback</span><div class="fw-bold" id="inv-payback">—</div></div>
-                <div class="col-6"><span class="text-muted">Expected yield</span><div class="fw-bold" id="inv-yield">—</div></div>
+            <div class="card card-custom p-3 mb-3">
+                <div class="row g-2">
+                    <div class="col-6"><div class="metric"><div class="k">Expected ROI</div><div class="v" id="inv-roi">—</div></div></div>
+                    <div class="col-6"><div class="metric"><div class="k">Payback Period</div><div class="v" id="inv-payback">—</div></div></div>
+                </div>
+                <div class="reco mt-3" id="inv-reco">
+                    <div class="small text-muted">Recommendation</div>
+                    <div class="v" id="inv-reco-text">—</div>
+                    <div class="small text-muted mt-1" id="inv-reco-rule"></div>
+                </div>
             </div>
-            <div class="small text-muted mt-2" id="inv-breakdown"></div>
-            <div class="small mt-2" id="inv-rule"></div>
-            <div class="small text-muted mt-1" id="inv-disclaimer"></div>
-            <button type="button" class="btn btn-outline-success w-100 mt-3" data-view="reports"><i class="fa-solid fa-id-card me-1"></i> Next: Passport</button>
+            <div class="card card-custom p-3 mb-3">
+                <h6 class="fw-bold mb-2">Cost &amp; return breakdown</h6>
+                <table class="table table-sm mb-0"><tbody id="inv-breakdown"></tbody></table>
+                <div class="small text-muted mt-2" id="inv-note"></div>
+            </div>
+            <div class="d-grid gap-2 mb-3">
+                <button type="button" class="btn btn-custom-green btn-app" data-view="passport"><i class="fa-solid fa-passport me-1"></i> View Land Passport</button>
+                <button type="button" class="btn btn-outline-success ask-spora" data-spora-ask="Is this investment worth it?"><img src="{{ url_for('static', filename='img/spora-icon.svg') }}" alt=""> Ask SPORA about this investment</button>
+            </div>
+        </div>
+    </section>
+
+    <section id="view-passport" class="app-view" style="display:none;">
+        <div class="passport" id="passport-card">
+            <div class="brandrow"><img src="{{ url_for('static', filename='img/logo.svg') }}" alt="" style="height:30px"><span>AGRILAND</span></div>
+            <h3>Land Passport</h3>
+            <div class="pp-rows">
+                <div><span>Farm</span><b class="text-break" id="pp-farm">—</b></div>
+                <div><span>Parcel Size</span><b id="pp-size">—</b></div>
+                <div><span>Location</span><b id="pp-location">—</b></div>
+                <div><span>Soil pH</span><b id="pp-ph">Not available</b></div>
+                <div><span>NPK (ppm)</span><b id="pp-npk">Not available</b></div>
+                <div><span>Moisture</span><b id="pp-moisture">Not available</b></div>
+                <div><span>Data source</span><b id="pp-source">Not available</b></div>
+            </div>
+            <div class="stamp-verified pending" id="pp-stamp"><i class="fa-solid fa-minus" id="pp-stamp-ic"></i> <span id="pp-stamp-text">NO DATA YET</span></div>
+            <div class="small text-muted" id="pp-stamp-note">No soil data is available for this parcel yet.</div>
+            <div class="mt-2"><div class="qr-box"><div id="pp-qr"></div></div></div>
+            <div class="small text-muted mt-1">Scan to open the PDF passport (sign-in required)</div>
+            <div class="pp-foot"><strong>Smart Farming</strong><br>for a Prosperous Uganda</div>
+        </div>
+
+        <div class="d-flex gap-2 flex-wrap justify-content-center mt-3 no-print" style="max-width:460px;margin:0 auto">
+            <a id="btn-passport-pdf" class="btn btn-custom-green flex-fill" href="#"><i class="fa-solid fa-file-pdf me-1"></i> Download PDF</a>
+            <button type="button" id="btn-share-passport" class="btn btn-outline-success flex-fill"><i class="fa-solid fa-share-nodes me-1"></i> Share</button>
+        </div>
+        <div class="small text-center mt-2" id="pp-share-status" role="status"></div>
+
+        <div class="no-print mt-3">
+            <div class="section-head"><h5>Assessment history</h5></div>
+            <div class="card card-custom p-3 mb-3">
+                <div id="pp-history" class="small text-muted">No assessments yet.</div>
+                <div class="d-flex gap-2 flex-wrap mt-3">
+                    <button type="button" class="btn btn-sm btn-outline-success" data-view="assess">Crop results</button>
+                    <button type="button" class="btn btn-sm btn-outline-success" data-view="investment">Investment results</button>
+                    <button type="button" class="btn btn-sm btn-outline-success ask-spora" data-spora-ask="Is my soil data verified?"><img src="{{ url_for('static', filename='img/spora-icon.svg') }}" alt=""> Ask SPORA</button>
+                </div>
+            </div>
+            <div class="small text-muted text-center mb-3" id="pp-code"></div>
         </div>
     </section>
 
     <section id="view-reports" class="app-view" style="display:none;">
-        <div class="wf-strip" data-wf></div>
-        <div class="section-head"><h5>Passport</h5><span class="text-muted small">Land Investment Passport</span></div>
-        <div class="card card-custom p-3 mb-3" id="passport-card">
-            <div class="fw-semibold" id="passport-title">Select a parcel on the Map tab</div>
-            <div class="small text-muted mb-2" id="passport-code"></div>
-            <ul class="list-unstyled small mb-2" id="passport-checklist"></ul>
-            <a id="btn-passport-pdf" class="btn btn-custom-green w-100" href="#" style="display:none;"><i class="fa-solid fa-file-pdf me-1"></i> Download PDF passport</a>
-            <div class="small text-muted mt-2" id="passport-note"></div>
-        </div>
-        <div class="section-head"><h5>My assessments</h5></div>
+        <div class="section-head"><h5>Reports</h5><span class="text-muted small">Assessments &amp; passports</span></div>
         <div id="reports-list"><div class="text-muted small">Loading…</div></div>
     </section>
 
@@ -532,14 +792,305 @@
             <button type="button" class="btn btn-custom-green w-100" id="profile-save-edit">Save</button>
         </div>
 
-        <div class="section-head"><h5>Alerts</h5></div>
-        <div id="alerts-list" class="mb-3"></div>
+        <div id="profile-alerts-block">
+            <div class="section-head"><h5>Alerts</h5></div>
+            <div id="alerts-list" class="mb-3"></div>
+        </div>
 
         <button type="button" class="btn btn-outline-danger btn-app" id="btn-logout">
             <i class="fa-solid fa-right-from-bracket me-1"></i> Log out
         </button>
     </section>
 
+
+
+    <section id="view-settings" class="app-view" style="display:none;">
+        <div class="set-banner">
+            <button type="button" class="set-back" id="btn-settings-back" aria-label="Back"><i class="fa-solid fa-arrow-left"></i></button>
+            <i class="fa-solid fa-gear gear"></i>
+            <div><h4>Settings</h4><p>Simple settings for a better experience</p></div>
+        </div>
+
+        <div class="set-row">
+            <span class="set-ic"><i class="fa-solid fa-circle-half-stroke"></i></span>
+            <span class="set-txt"><b>Theme</b><span id="set-theme-sub">Light mode</span></span>
+            <span class="seg" role="group" aria-label="Theme mode">
+                <button type="button" id="theme-light" class="on">Light</button>
+                <button type="button" id="theme-dark">Dark</button>
+            </span>
+        </div>
+        <a class="set-row" href="#" data-view="setlanguage">
+            <span class="set-ic"><i class="fa-solid fa-language"></i></span>
+            <span class="set-txt"><b>Language</b><span>English</span></span>
+            <i class="fa-solid fa-chevron-right set-chev"></i>
+        </a>
+        <a class="set-row" href="#" data-view="setnotify">
+            <span class="set-ic"><i class="fa-solid fa-bell"></i></span>
+            <span class="set-txt"><b>Notifications</b><span>Manage alerts</span></span>
+            <i class="fa-solid fa-chevron-right set-chev"></i>
+        </a>
+        <a class="set-row" href="#" data-view="setlocation">
+            <span class="set-ic"><i class="fa-solid fa-location-dot"></i></span>
+            <span class="set-txt"><b>Location</b><span id="set-location-sub">{{ region_name }}</span></span>
+            <i class="fa-solid fa-chevron-right set-chev"></i>
+        </a>
+        <a class="set-row" href="#" data-view="setsoilscan">
+            <span class="set-ic"><svg viewBox="0 0 48 48" width="34" height="34" aria-hidden="true"><rect x="17" y="3" width="14" height="19" rx="3.5" fill="#2e7d32"/><rect x="20" y="6" width="8" height="6" rx="1.5" fill="#d9f2d0"/><circle cx="24" cy="17" r="1.8" fill="#d9f2d0"/><rect x="22.6" y="22" width="2.8" height="12" fill="#6d7b72"/><path d="M5 43c3-8 10-10 19-10s16 2 19 10z" fill="#7a4b2a"/><path d="M12 36c-1-4 1-6 4-6 0 3-1 5-4 6zM36 36c1-4-1-6-4-6 0 3 1 5 4 6z" fill="#4caf50"/></svg></span>
+            <span class="set-txt"><b>SoilScan</b><span id="set-soilscan-sub">Connect your device</span></span>
+            <i class="fa-solid fa-chevron-right set-chev"></i>
+        </a>
+        <a class="set-row" href="#" data-view="setprivacy">
+            <span class="set-ic"><i class="fa-solid fa-shield-halved"></i></span>
+            <span class="set-txt"><b>Privacy</b><span>Control your data</span></span>
+            <i class="fa-solid fa-chevron-right set-chev"></i>
+        </a>
+        <a class="set-row" href="#" data-view="setabout">
+            <span class="set-ic"><i class="fa-solid fa-circle-info"></i></span>
+            <span class="set-txt"><b>About AGRILAND</b><span>Version {{ app_version }}</span></span>
+            <i class="fa-solid fa-chevron-right set-chev"></i>
+        </a>
+
+        <div class="set-foot"><i class="fa-solid fa-leaf sprout"></i><span>Smart Farming. Better Tomorrow.</span>
+            <svg viewBox="0 0 320 70" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+                <defs><linearGradient id="fsky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e3f3ee"/><stop offset="1" stop-color="#f1f9e6"/></linearGradient></defs>
+                <rect width="320" height="70" fill="url(#fsky)"/>
+                <path d="M0 40C50 30 100 36 160 38S270 30 320 36V70H0Z" fill="#b6dd8f"/>
+                <path d="M0 48C60 42 120 46 180 46S280 42 320 46V70H0Z" fill="#8cc556"/>
+                <g stroke="#6fb143" stroke-width="2" opacity=".8"><path d="M140 70L168 50M170 70L180 50M200 70L190 50M232 70L202 50M262 70L214 50M110 70L156 50"/></g>
+                <rect x="63" y="35" width="26" height="15" fill="#f6dfa8"/><path d="M59 36L76 23 93 36Z" fill="#d9532c"/><rect x="73" y="42" width="6" height="8" fill="#9b6b3c"/>
+                <g><rect x="22" y="34" width="4" height="16" fill="#7a5230"/><circle cx="24" cy="28" r="14" fill="#3f9d3a"/><circle cx="14" cy="34" r="9" fill="#58b549"/><circle cx="35" cy="34" r="9" fill="#58b549"/></g>
+                <g><rect x="282" y="32" width="4" height="18" fill="#7a5230"/><circle cx="284" cy="26" r="15" fill="#3f9d3a"/><circle cx="273" cy="33" r="10" fill="#58b549"/><circle cx="296" cy="33" r="10" fill="#58b549"/></g>
+                <g><rect x="248" y="38" width="3" height="12" fill="#7a5230"/><circle cx="249" cy="33" r="9" fill="#4aa754"/><rect x="104" y="40" width="3" height="10" fill="#7a5230"/><circle cx="105" cy="36" r="7" fill="#4aa754"/></g>
+            </svg>
+        </div>
+    </section>
+
+    <section id="view-setlanguage" class="app-view" style="display:none;">
+        <div class="set-banner"><button type="button" class="set-back" data-view="settings" aria-label="Back to settings"><i class="fa-solid fa-arrow-left"></i></button><div><h4>Language</h4><p>Choose how AGRILAND speaks</p></div></div>
+        <div class="set-card">
+            <div class="set-pick"><i class="fa-solid fa-language text-success"></i> English <i class="fa-solid fa-check tick"></i></div>
+            <div class="set-pick off">Luganda <span class="badge bg-secondary ms-auto">Coming soon</span></div>
+            <div class="set-pick off">Acholi <span class="badge bg-secondary ms-auto">Coming soon</span></div>
+            <div class="set-pick off">Swahili <span class="badge bg-secondary ms-auto">Coming soon</span></div>
+        </div>
+        <p class="small text-muted px-1">AGRILAND is available in English only for now.</p>
+    </section>
+
+    <section id="view-setnotify" class="app-view" style="display:none;">
+        <div class="set-banner"><button type="button" class="set-back" data-view="settings" aria-label="Back to settings"><i class="fa-solid fa-arrow-left"></i></button><div><h4>Notifications</h4><p>Manage alerts</p></div></div>
+        <div class="set-card">
+            <div class="set-switch">
+                <div><b>Reminders on my Profile</b><div class="small text-muted">Shows what to do next for each parcel, for example a missing soil reading.</div></div>
+                <div class="form-check form-switch m-0"><input class="form-check-input" type="checkbox" role="switch" id="set-alerts" style="width:2.6em;height:1.4em"></div>
+            </div>
+            <div class="set-switch">
+                <div><b>Tell me when offline saves are synced</b><div class="small text-muted">When you map a parcel without internet, your phone can notify you once it is safely saved.</div></div>
+                <div class="form-check form-switch m-0"><input class="form-check-input" type="checkbox" role="switch" id="set-syncnote" style="width:2.6em;height:1.4em"></div>
+            </div>
+            <div class="small mt-2" id="set-notify-status" role="status"></div>
+        </div>
+    </section>
+
+    <section id="view-setlocation" class="app-view" style="display:none;">
+        <div class="set-banner"><button type="button" class="set-back" data-view="settings" aria-label="Back to settings"><i class="fa-solid fa-arrow-left"></i></button><div><h4>Location</h4><p>Where your farms are</p></div></div>
+        <div class="set-card">
+            <p class="small text-muted">Used to pre-fill the country and district when you map a new parcel. Saved on this phone.</p>
+            <label class="form-label small text-muted mb-1" for="set-country">Country</label>
+            <input type="text" class="form-control mb-2" id="set-country" maxlength="100" placeholder="Uganda">
+            <label class="form-label small text-muted mb-1" for="set-region">District / region</label>
+            <input type="text" class="form-control mb-3" id="set-region" maxlength="100" placeholder="Gulu">
+            <button type="button" class="btn btn-custom-green w-100" id="btn-save-location">Save location</button>
+            <div class="small mt-2" id="set-location-status" role="status"></div>
+        </div>
+    </section>
+
+
+    <section id="view-setsoilscan" class="app-view" style="display:none;">
+        <div class="set-banner"><button type="button" class="set-back" data-view="settings" aria-label="Back to settings"><i class="fa-solid fa-arrow-left"></i></button><div><h4>SoilScan</h4><p>Connect your device</p></div></div>
+
+        <div class="alert alert-warning small" id="ss-secure-warn" style="display:none;">
+            <strong>This page is not secure (HTTPS).</strong> Phones and browsers only allow Bluetooth, USB and GPS on HTTPS pages (or <code>localhost</code>). Open AGRILAND through an HTTPS address.
+        </div>
+
+        <div class="set-card" id="ss-status-card">
+            <div class="d-flex align-items-center gap-2">
+                <span class="ok-ic" id="ss-s-ic"><i class="fa-solid fa-minus"></i></span>
+                <div class="flex-grow-1">
+                    <div class="fw-bold" id="ss-s-state">No device connected</div>
+                    <div class="small text-muted" id="ss-s-meta">(Connect a SoilScan below)</div>
+                </div>
+                <span class="badge bg-secondary" id="ss-s-cal">Not connected</span>
+            </div>
+            <div class="small mt-2" id="ss-s-note" role="status"></div>
+            <div class="small text-muted mt-1">Last reading: <b id="ss-s-last">none yet</b></div>
+        </div>
+
+        <div class="set-card">
+            <div class="d-flex gap-2 flex-wrap mb-2" id="ss-connect-row">
+                <button type="button" id="btn-ss-bt" class="btn btn-custom-green flex-fill"><i class="fa-brands fa-bluetooth-b me-1"></i> Connect by Bluetooth</button>
+                <button type="button" id="btn-ss-usb" class="btn btn-dark flex-fill"><i class="fa-brands fa-usb me-1"></i> Connect by USB</button>
+            </div>
+            <button type="button" id="btn-ss-disc" class="btn btn-outline-secondary w-100 mb-2" style="display:none;">Disconnect</button>
+            <div class="small text-muted" id="ss-support-note"></div>
+            <div class="alert alert-danger small mt-2 mb-0" id="ss-link-error" style="display:none;"></div>
+            <button type="button" class="btn btn-outline-success w-100 mt-3" id="btn-ss-test"><i class="fa-solid fa-vial-circle-check me-1"></i> Test connection</button>
+            <div class="small mt-2" id="ss-test-result" role="status"></div>
+        </div>
+
+        <div class="set-card">
+            <h6 class="fw-bold border-bottom pb-2"><i class="fa-solid fa-circle-question me-2 text-success"></i>How to connect</h6>
+            <ol class="mb-2 ps-3 small">
+                <li class="mb-2"><strong>Register</strong> your device here to get a private <em>device key</em>.</li>
+                <li class="mb-2"><strong>Put the key in the device</strong> (the <code>DEVICE_KEY</code> line in the firmware settings), with your Wi-Fi name and password and the server address <code class="ss-server-url">this server</code>.</li>
+                <li class="mb-2">The device must reach the server: connect it to the <strong>same Wi-Fi or phone hotspot</strong> as the computer running AGRILAND, or use the online (HTTPS) address once deployed.</li>
+                <li class="mb-2">In the field, open a parcel's <strong>Sampling Plan</strong> &rarr; <strong>Record Reading</strong> on your phone, tap <strong>Connect device</strong>, then press the button on the SoilScan. The reading appears in the app automatically.</li>
+            </ol>
+            <div class="small text-muted">The device shows as <span class="badge bg-success">Online</span> below once it has contacted the server in the last 5 minutes.</div>
+        </div>
+
+        <div class="set-card">
+            <h6 class="fw-bold border-bottom pb-2"><i class="fa-solid fa-plus me-2 text-success"></i>Register a device</h6>
+            <label class="form-label" for="ss-reg-serial">Serial number</label>
+            <input type="text" class="form-control text-uppercase" id="ss-reg-serial" maxlength="50" placeholder="e.g. SOILSCAN-MINI-0042" autocapitalize="characters">
+            <div class="form-text mb-2">Printed on the back of your SoilScan Mini.</div>
+            <label class="form-label" for="ss-reg-name">Nickname (optional)</label>
+            <input type="text" class="form-control mb-3" id="ss-reg-name" maxlength="120" placeholder="e.g. Field probe 1">
+            <button type="button" class="btn btn-custom-green w-100" id="btn-ss-register">Register &amp; get device key</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary w-100 mt-2" data-view="scanner"><i class="fa-solid fa-qrcode me-1"></i> Scan the device QR code instead</button>
+            <div class="small mt-2" id="ss-reg-msg" role="status"></div>
+        </div>
+
+        <div class="alert alert-warning border-warning" role="alert" id="ss-key-box" style="display:none;">
+            <h5 class="alert-heading"><i class="fa-solid fa-key me-2"></i>Device key for <span id="ss-key-serial"></span></h5>
+            <p class="mb-2">Copy this now and put it in your device's setup. <strong>It is shown only once.</strong> If you lose it, generate a new key.</p>
+            <div class="input-group mb-2">
+                <input type="text" id="ss-key-value" class="form-control font-monospace" value="" readonly>
+                <button class="btn btn-dark" type="button" id="btn-ss-copykey"><i class="fa-solid fa-copy me-1"></i> Copy</button>
+            </div>
+            <div class="small">Server address for the device: <code class="ss-server-url">this server</code></div>
+        </div>
+
+        <div class="section-head"><h5>Your devices</h5></div>
+        <div id="ss-device-list" class="mb-3"><div class="text-muted small">Loading…</div></div>
+
+        <div class="set-card">
+            <h6 class="fw-bold border-bottom pb-2"><i class="fa-solid fa-plug me-2 text-success"></i>Connectivity modes</h6>
+            <table class="table table-sm align-middle mb-2 small">
+                <thead><tr><th>Mode</th><th>How it works</th></tr></thead>
+                <tbody>
+                    <tr><td><b>USB</b></td><td>App (Chrome/Edge) talks to the board over the USB cable</td></tr>
+                    <tr><td><b>Bluetooth LE</b></td><td>Uses Nordic UART Service (NUS)</td></tr>
+                    <tr><td><b>Wi-Fi</b></td><td>Press the button on the board &rarr; posts reading to the server (requires <code>DEVICE_KEY</code>)</td></tr>
+                </tbody>
+            </table>
+            <div class="small text-muted">GPS is not read by the device &mdash; the phone/app supplies the location.</div>
+            <div class="small mt-2" id="ss-calreq-note"></div>
+        </div>
+
+        <div class="set-card">
+            <h6 class="fw-bold border-bottom pb-2"><i class="fa-solid fa-microchip me-2 text-success"></i>Firmware settings</h6>
+            <p class="small text-muted mb-2">These are the settings at the top of <code>firmware/soilscan_esp32/soilscan_esp32.ino</code>. Your serial number and this server&rsquo;s address are filled in.</p>
+            <pre class="small p-2 rounded" style="background:#14201a;color:#d7f5d0;overflow-x:auto;white-space:pre" id="ss-firmware">// ===================== SETTINGS =====================
+const char* DEVICE_SERIAL = "SOILSCAN-MINI-0042";   // as registered in the app (My Devices)
+const char* FIRMWARE_VER  = "v1.3.0";
+
+// --- Wi-Fi sync (optional). Set ENABLE_WIFI_SYNC to 0 for Bluetooth/USB only.
+#define ENABLE_WIFI_SYNC 1
+const char* WIFI_SSID     = "AGRILAND_FIELD_NET";
+const char* WIFI_PASSWORD = "agrilandpassword";
+const char* SERVER_URL    = "http://192.168.1.100:5000";   // computer's LAN IP, or https://... when online
+const char* DEVICE_KEY    = "agl_PASTE_YOUR_KEY_HERE";
+
+// --- Sensor pins
+#define PIN_PH_ANALOG        1
+#define PIN_EC_ANALOG        2
+#define PIN_MOISTURE_ANALOG  3
+#define PIN_BUTTON           0      // BOOT button
+
+// --- Optional NPK probe on RS485
+// #define HAS_NPK_RS485
+#define NPK_RX_PIN   18
+#define NPK_TX_PIN   17
+#define NPK_DE_RE    16</pre>
+            <button type="button" class="btn btn-sm btn-outline-secondary" id="btn-ss-copyfw"><i class="fa-solid fa-copy me-1"></i> Copy settings</button>
+            <div class="small text-muted mt-2">Replace <code>DEVICE_KEY</code> with the key generated above, and set <code>WIFI_SSID</code> / <code>WIFI_PASSWORD</code> to your own network. Set <code>ENABLE_WIFI_SYNC</code> to 0 for Bluetooth/USB only.</div>
+        </div>
+
+        <div class="set-card">
+            <h6 class="fw-bold mb-2">Preferences</h6>
+            <label class="form-label small text-muted mb-1" for="ss-pref-method">Default connection method</label>
+            <select class="form-select mb-2" id="ss-pref-method">
+                <option value="wifi">Wi-Fi</option>
+                <option value="bluetooth">Bluetooth</option>
+                <option value="usb">USB</option>
+            </select>
+            <label class="form-label small text-muted mb-1" for="ss-pref-mode">Measurement mode</label>
+            <select class="form-select mb-2" id="ss-pref-mode">
+                <option value="Direct Probe">Direct Soil Probe</option>
+                <option value="Prepared Solution">Prepared Solution</option>
+            </select>
+            <div class="form-check form-switch">
+                <input class="form-check-input" type="checkbox" role="switch" id="ss-pref-autosave">
+                <label class="form-check-label small" for="ss-pref-autosave">Save automatically after &ldquo;Read all&rdquo;</label>
+            </div>
+        </div>
+
+        <div class="set-card" id="ss-admin-block" style="display:none;">
+            <h6 class="fw-bold mb-2"><i class="fa-solid fa-sliders text-success me-1"></i> Administrator</h6>
+            <p class="small text-muted mb-2">Calibration uses the connection above.</p>
+            <button type="button" class="btn btn-outline-success w-100" id="btn-ss-calibrate">Calibrate this device</button>
+        </div>
+
+        <div class="set-card">
+            <h6 class="fw-bold mb-2">Troubleshooting</h6>
+            <ul class="list-unstyled small mb-2" id="ss-trouble-list"></ul>
+            <button type="button" class="btn btn-sm btn-outline-secondary" id="btn-ss-forget">Forget device</button>
+            <span class="small text-muted ms-1">removes this browser&rsquo;s permission; the registration stays.</span>
+            <div class="small mt-2" id="ss-forget-msg" role="status"></div>
+        </div>
+    </section>
+
+    <section id="view-setprivacy" class="app-view" style="display:none;">
+        <div class="set-banner"><button type="button" class="set-back" data-view="settings" aria-label="Back to settings"><i class="fa-solid fa-arrow-left"></i></button><div><h4>Privacy</h4><p>Control your data</p></div></div>
+        <div class="set-card">
+            <h6 class="fw-bold">What AGRILAND keeps</h6>
+            <p class="small mb-0">Your Google name and email, your parcels with their soil readings, crop results, enterprise plans and passports, and your SPORA chats with the photos and videos in them. Only you and the AGRILAND administrators can see them.</p>
+        </div>
+        <div class="set-card">
+            <h6 class="fw-bold"><i class="fa-solid fa-robot text-success me-2"></i>SPORA AI</h6>
+            <p class="small mb-2" id="set-privacy-ai">Checking…</p>
+            <button type="button" class="btn btn-outline-danger w-100" id="btn-delete-chats"><i class="fa-regular fa-trash-can me-1"></i> Delete all my SPORA chats</button>
+            <div class="small mt-2" id="set-privacy-status" role="status"></div>
+        </div>
+        <div class="set-card">
+            <h6 class="fw-bold"><i class="fa-solid fa-location-dot text-success me-2"></i>My parcels</h6>
+            <p class="small mb-2">You can delete any parcel together with all its data. Open Reports and tap Delete on the parcel, or open the parcel and choose Delete this parcel.</p>
+            <button type="button" class="btn btn-outline-success w-100" data-view="reports">Open my parcels</button>
+        </div>
+    </section>
+
+    <section id="view-setabout" class="app-view" style="display:none;">
+        <div class="set-banner"><button type="button" class="set-back" data-view="settings" aria-label="Back to settings"><i class="fa-solid fa-arrow-left"></i></button><div><h4>About AGRILAND</h4><p>Version {{ app_version }}</p></div></div>
+        <div class="set-card text-center">
+            <img class="about-mark" src="{{ url_for('static', filename='img/logo.svg') }}" alt="" style="background:var(--g800);border-radius:22px;padding:10px">
+            <h5 class="mb-0 fw-bold">AGRILAND</h5>
+            <div class="text-muted small mb-2">Version {{ app_version }}</div>
+            <p class="small mb-0">{{ app_tagline }}. Map your land, test the soil, check which crops suit it, plan the money and keep a Land Passport. Built for farmers in Uganda.</p>
+        </div>
+        <div class="set-foot"><i class="fa-solid fa-leaf sprout"></i><span>Smart Farming. Better Tomorrow.</span>
+            <svg viewBox="0 0 320 70" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+                <defs><linearGradient id="fsky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e3f3ee"/><stop offset="1" stop-color="#f1f9e6"/></linearGradient></defs>
+                <rect width="320" height="70" fill="url(#fsky)"/>
+                <path d="M0 40C50 30 100 36 160 38S270 30 320 36V70H0Z" fill="#b6dd8f"/>
+                <path d="M0 48C60 42 120 46 180 46S280 42 320 46V70H0Z" fill="#8cc556"/>
+                <g stroke="#6fb143" stroke-width="2" opacity=".8"><path d="M140 70L168 50M170 70L180 50M200 70L190 50M232 70L202 50M262 70L214 50M110 70L156 50"/></g>
+                <rect x="63" y="35" width="26" height="15" fill="#f6dfa8"/><path d="M59 36L76 23 93 36Z" fill="#d9532c"/><rect x="73" y="42" width="6" height="8" fill="#9b6b3c"/>
+                <g><rect x="22" y="34" width="4" height="16" fill="#7a5230"/><circle cx="24" cy="28" r="14" fill="#3f9d3a"/><circle cx="14" cy="34" r="9" fill="#58b549"/><circle cx="35" cy="34" r="9" fill="#58b549"/></g>
+                <g><rect x="282" y="32" width="4" height="18" fill="#7a5230"/><circle cx="284" cy="26" r="15" fill="#3f9d3a"/><circle cx="273" cy="33" r="10" fill="#58b549"/><circle cx="296" cy="33" r="10" fill="#58b549"/></g>
+                <g><rect x="248" y="38" width="3" height="12" fill="#7a5230"/><circle cx="249" cy="33" r="9" fill="#4aa754"/><rect x="104" y="40" width="3" height="10" fill="#7a5230"/><circle cx="105" cy="36" r="7" fill="#4aa754"/></g>
+            </svg>
+        </div>
+    </section>
 
     <section id="view-admin" class="app-view" style="display:none;">
         <div class="section-head"><h5>Admin panel</h5><span class="text-muted small">Staff only</span></div>
@@ -580,32 +1131,70 @@
     <a href="#" data-view="profile"><i class="fa-solid fa-user"></i>Profile</a>
 </nav>
 
-<button type="button" id="spora-fab" class="spora-fab" title="Ask SPORA AI" aria-label="Ask SPORA AI"><span>✦</span></button>
-<div id="spora-panel" class="spora-panel" role="dialog" aria-label="SPORA AI chat">
+<button type="button" id="spora-fab" class="spora-fab" title="Ask SPORA AI" aria-label="Ask SPORA AI"><img src="{{ url_for('static', filename='img/spora-icon.svg') }}" alt=""></button>
+<div id="spora-panel" class="spora-panel" role="dialog" aria-label="SPORA AI">
+    <svg class="spora-waves" viewBox="0 0 400 200" preserveAspectRatio="none" aria-hidden="true">
+        <defs>
+            <linearGradient id="spw1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#d9efd0"/><stop offset="1" stop-color="#eef8e8"/></linearGradient>
+        </defs>
+        <path d="M0 110C70 70 130 70 200 100S330 120 400 70V200H0Z" fill="url(#spw1)" opacity=".9"/>
+        <path d="M0 140C80 110 150 120 220 135S340 150 400 120V200H0Z" fill="#c9e8bd" opacity=".55"/>
+        <path d="M320 90C310 50 340 20 385 10 392 50 365 85 320 90Z" fill="#d9efd0" opacity=".8"/>
+    </svg>
+
     <div class="spora-scrim" id="spora-scrim"></div>
     <aside class="spora-sidebar" id="spora-sidebar">
         <div class="spora-sidebar-head">
-            <h3>SPORA</h3>
-            <button type="button" class="spora-close" id="spora-sidebar-close" aria-label="Close menu">‹</button>
+            <h3>Chats</h3>
+            <button type="button" class="spora-round sm" id="spora-sidebar-close" aria-label="Close menu"><i class="fa-solid fa-chevron-left"></i></button>
         </div>
-        <button type="button" class="spora-new-chat" id="spora-new">＋ New chat</button>
-        <button type="button" class="spora-new-chat" id="spora-temp" style="margin-top:0;opacity:.9;font-weight:500;">⏱ Temporary chat</button>
+        <button type="button" class="spora-side-btn" id="spora-new"><i class="fa-solid fa-plus"></i> New chat</button>
+        <button type="button" class="spora-side-btn" id="spora-temp"><i class="fa-regular fa-clock"></i> Temporary chat</button>
         <div class="spora-chat-list" id="spora-chat-list"></div>
+        <button type="button" class="spora-side-btn danger" id="spora-clear-all"><i class="fa-regular fa-trash-can"></i> Delete all chats</button>
     </aside>
+
     <div class="spora-main">
-        <div class="spora-header">
-            <button type="button" class="spora-menu-btn" id="spora-menu" aria-label="Chats">☰</button>
-            <div class="spora-header-title">
-                <h3>SPORA AI</h3>
-                <div class="sub" id="spora-mode-label">Land · Soil · Suitability</div>
+        <div class="spora-topbar">
+            <button type="button" class="spora-round" id="spora-menu" aria-label="Chat history"><i class="fa-solid fa-bars-staggered"></i></button>
+            <button type="button" class="spora-round" id="spora-temp-top" aria-label="Temporary chat" title="Temporary chat"><i class="fa-solid fa-robot"></i></button>
+        </div>
+
+        <div class="spora-scroll" id="spora-scroll">
+            <div class="spora-hero" id="spora-hero">
+                <img class="spora-logo" src="{{ url_for('static', filename='img/spora-logo.svg') }}" alt="">
+                <div class="spora-word">Spora <span>AI</span></div>
+                <h2 class="spora-hello" id="spora-hello">Hello</h2>
+                <p class="spora-tag" id="spora-tag">Your Agricultural Intelligence Assistant<br>for a Smarter Farming Tomorrow</p>
+                <button type="button" class="spora-pill" id="spora-pill"><i class="fa-solid fa-leaf"></i> Ask Spora AI anything...</button>
+                <p class="spora-privacy" id="spora-privacy" style="display:none;"></p>
             </div>
-            <button type="button" class="spora-close" id="spora-close" aria-label="Close">&times;</button>
+            <div class="spora-messages" id="spora-messages"></div>
         </div>
-        <div class="spora-messages" id="spora-messages"></div>
-        <div class="spora-input-row">
-            <input type="text" id="spora-input" placeholder="Ask SPORA anything about your land…" autocomplete="off">
-            <button type="button" id="spora-send" title="Send">↑</button>
+
+        <div class="spora-tray" id="spora-tray" style="display:none;"></div>
+        <div class="spora-attach-menu" id="spora-attach-menu" style="display:none;" role="menu">
+            <button type="button" id="spora-pick-camera" role="menuitem"><i class="fa-solid fa-camera"></i> Take a photo</button>
+            <button type="button" id="spora-pick-photo" role="menuitem"><i class="fa-regular fa-image"></i> Photo from gallery</button>
+            <button type="button" id="spora-pick-video" role="menuitem"><i class="fa-solid fa-video"></i> Video</button>
         </div>
+        <input type="file" id="spora-file-camera" accept="image/*" capture="environment" hidden>
+        <input type="file" id="spora-file-photo" accept="image/*" multiple hidden>
+        <input type="file" id="spora-file-video" accept="video/*" hidden>
+        <div class="spora-composer">
+            <button type="button" class="spora-plus" id="spora-plus" aria-label="Attach a photo or video" aria-haspopup="menu" title="Attach a photo or video"><i class="fa-solid fa-plus"></i></button>
+            <input type="text" id="spora-input" placeholder="Type or hold to talk" autocomplete="off" enterkeyhint="send">
+            <button type="button" class="spora-mic" id="spora-mic" aria-label="Hold to talk" title="Hold to talk"><i class="fa-solid fa-microphone"></i></button>
+            <button type="button" class="spora-go" id="spora-send" aria-label="Send"><i class="fa-solid fa-wave-square" id="spora-send-ic"></i></button>
+        </div>
+        <div class="spora-mode" id="spora-mode-label"></div>
+
+        <nav class="spora-tabs" aria-label="SPORA navigation">
+            <button type="button" class="active" id="spora-tab-home" aria-label="SPORA home"><i class="fa-solid fa-house"></i></button>
+            <button type="button" data-spora-go="home" aria-label="Back to AGRILAND home"><i class="fa-solid fa-seedling"></i></button>
+            <button type="button" data-spora-go="map" aria-label="Map parcel"><i class="fa-solid fa-location-dot"></i></button>
+            <button type="button" data-spora-go="reports" aria-label="Reports"><i class="fa-solid fa-chart-simple"></i></button>
+        </nav>
     </div>
 </div>
 
@@ -623,6 +1212,7 @@
 
 <script src="{{ static_v('vendor/bootstrap/bootstrap.bundle.min.js') }}"></script>
 <script src="{{ static_v('vendor/leaflet/leaflet.js') }}"></script>
+<script src="{{ static_v('vendor/qrcode/qrcode.js') }}"></script>
 <script src="{{ static_v('js/boot.js') }}"></script>
 <script src="{{ static_v('js/safe-dom.js') }}"></script>
 <script src="{{ static_v('js/offline.js') }}"></script>
@@ -632,9 +1222,11 @@
 <script src="{{ static_v('js/nav.js') }}"></script>
 <script src="{{ static_v('js/admin.js') }}"></script>
 <script src="{{ static_v('js/extras.js') }}"></script>
+<script src="{{ static_v('js/flow.js') }}"></script>
+<script src="{{ static_v('js/settings.js') }}"></script>
 <script src="{{ static_v('js/devices.js') }}"></script>
-<script src="{{ static_v('js/workflow.js') }}"></script>
 <script src="{{ static_v('js/soilscan_link.js') }}"></script>
+<script src="{{ static_v('js/soilscan.js') }}"></script>
 <script src="{{ static_v('js/calibration-admin.js') }}"></script>
 </body>
 </html>

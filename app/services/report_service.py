@@ -7,7 +7,7 @@ DISCLAIMER = ('Decision-support summary with indicative figures (benchmark costs
               'It is not a legal title deed, formal land evaluation or loan appraisal.')
 
 
-def build_passport_pdf(plot, soil, assessment, enterprise=None, climate=None, investment=None, workflow=None):
+def build_passport_pdf(plot, soil, assessment, enterprise=None, climate=None):
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.units import cm
     from reportlab.lib.utils import simpleSplit
@@ -50,10 +50,8 @@ def build_passport_pdf(plot, soil, assessment, enterprise=None, climate=None, in
     line('AGRILAND – Land Investment Passport', 16, 24, 'Helvetica-Bold')
     line(f'Generated: {utcnow().strftime("%Y-%m-%d %H:%M")} UTC', 9)
     heading(f'Parcel: {plot.name}')
-    if getattr(plot, 'parcel_code', None):
-        line(f'Parcel code: {plot.parcel_code}   Reference: {val(plot.assessment_ref)}', 9, 12)
     line(f'Owner: {val(plot.owner_name)}')
-    line(f'Location: {", ".join(x for x in (plot.village, plot.parish, plot.subregion, plot.region, plot.country) if x) or "—"}')
+    line(f'Location: {" ".join(x for x in (plot.subregion, plot.region, plot.country) if x) or "—"}')
     line(f'Area: {plot.area_ha or 0} ha   Perimeter: {plot.perimeter_m or 0} m')
 
     heading('Soil (latest usable reading)')
@@ -82,6 +80,9 @@ def build_passport_pdf(plot, soil, assessment, enterprise=None, climate=None, in
     heading('Assessment')
     if assessment:
         line(f'Crop: {assessment.crop}   Class: {val(assessment.suitability_class)}   Score: {val(assessment.score)}')
+        cur = assessment.currency or ''
+        line(f'Investment: {val(assessment.total_investment)} {cur}   Revenue: {val(assessment.projected_revenue)} {cur}')
+        line(f'ROI: {val(assessment.roi_percent)}%   Payback: {val(assessment.payback_years)} years')
         if assessment.recommendations:
             line('Advice:', 11)
             for part in str(assessment.recommendations)[:1200].split(';'):
@@ -89,14 +90,6 @@ def build_passport_pdf(plot, soil, assessment, enterprise=None, climate=None, in
                     line(f'- {part.strip()}', 9, 12, indent=8)
     else:
         line('No assessment yet')
-
-    heading('Investment estimate (UGX)')
-    if investment:
-        line(f'Crop: {investment.crop}   Total cost: {val(investment.total_investment)}   Revenue: {val(investment.expected_revenue)}')
-        line(f'Net profit: {val(investment.net_profit)}   ROI: {val(investment.roi_percent)}%   Payback: {val(investment.payback_years)} years')
-        line(f'Recommendation: {val(investment.recommendation)} (indicative)', 11, 16, 'Helvetica-Bold')
-    else:
-        line('No investment estimate yet')
 
     heading('Enterprise plan')
     if enterprise:
@@ -107,12 +100,6 @@ def build_passport_pdf(plot, soil, assessment, enterprise=None, climate=None, in
         line(f'Infrastructure: {val(enterprise.infrastructure_requirements)}', 9, 12)
     else:
         line('No enterprise plan yet')
-
-    if workflow:
-        heading(f'Workflow: {workflow["completed"]} of {workflow["total"]} steps complete')
-        for st in workflow['stages']:
-            mark = '[x]' if st['status'] in ('done', 'attention') else '[ ]'
-            line(f'{mark} {st["number"]}. {st["label"]}: {st["detail"]}', 9, 12)
 
     state['y'] -= 10
     line('Method: FAO Land Qualities (AGRILAND)', 9)

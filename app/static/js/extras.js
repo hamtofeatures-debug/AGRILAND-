@@ -1,33 +1,75 @@
 
 (function () {
+  // Progress follows the Master Package order:
+  // Map -> Sampling plan -> Soil -> Suitability -> Enterprise -> Investment -> Passport
+  window.AgrilandUpdateStepper = async function () {
+    var steps = { map: false, sampling: false, soil: false, assess: false, enterprise: false, investment: false, passport: false };
+    async function json(url) {
+      try {
+        var r = await fetch(url);
+        return r.ok ? await r.json() : null;
+      } catch (err) { return null; }
+    }
+    var plots = await json('/api/plots');
+    if (plots && !Array.isArray(plots)) plots = plots.plots || [];
+    steps.map = !!(plots && plots.length);
+    if (steps.map) {
+      var id = window.AGRILAND_CURRENT_PLOT_ID || plots[0].id;
+      var results = await Promise.all([
+        json('/api/plots/' + id + '/sampling-points'),
+        json('/api/plots/' + id + '/soil'),
+        json('/api/plots/' + id + '/assessments'),
+        json('/api/plots/' + id + '/enterprise')
+      ]);
+      var pts = results[0] && results[0].points || [];
+      var readings = results[1] && results[1].readings || [];
+      var assessments = results[2] && results[2].assessments || [];
+      steps.sampling = pts.length > 0;
+      steps.soil = readings.length > 0;
+      steps.assess = assessments.length > 0;
+      steps.enterprise = !!(results[3] && results[3].enterprise);
+      steps.investment = assessments.some(function (a) { return a.finance && a.finance.total_investment != null; });
+      steps.passport = steps.assess;      // the passport exists as soon as there is an assessment to put in it
+    }
+    document.querySelectorAll('#stepper-steps [data-step]').forEach(function (b) {
+      var done = !!steps[b.getAttribute('data-step')];
+      b.classList.toggle('bg-success', done);
+      b.classList.toggle('bg-secondary', !done);
+    });
+    var hint = document.getElementById('stepper-hint');
+    if (hint) {
+      if (!steps.map) hint.textContent = 'Start by mapping a parcel.';
+      else if (!steps.sampling) hint.textContent = 'Next: generate the sampling plan for your parcel.';
+      else if (!steps.soil) hint.textContent = 'Next: take a SoilScan reading at each point, or enter the soil details by hand.';
+      else if (!steps.assess) hint.textContent = 'Next: run the crop suitability.';
+      else if (!steps.enterprise) hint.textContent = 'Next: register an enterprise plan.';
+      else if (!steps.investment) hint.textContent = 'Next: calculate the investment.';
+      else hint.textContent = 'Your Land Passport is ready: open Passport or Reports.';
+    }
+  };
+
   function el(id) { return document.getElementById(id); }
 
   window._agrilandLoadReports = async function loadReports() {
     const box = el('reports-list');
     if (!box) return;
-    function node(tag, cls, text) { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
-    box.textContent = '';
     try {
       const res = await fetch('/api/reports');
       const data = await res.json();
       const rows = data.reports || [];
       if (!rows.length) {
-        box.appendChild(node('div', 'card card-custom p-3 text-muted', 'No assessments yet. Work through the steps on a parcel first.'));
+        box.innerHTML = '<div class="card card-custom p-3 text-muted">No assessments yet. Run Assess on a parcel first.</div>';
         return;
       }
-      rows.forEach(function (r) {
-        const a = node('a', 'farm-item');
-        a.href = '/api/plots/' + parseInt(r.plot_id, 10) + '/passport.pdf';
-        const body = node('div', 'min-w-0');
-        body.appendChild(node('div', 'nm', (r.plot_name || 'Parcel') + ' · ' + (r.crop || '')));
-        body.appendChild(node('div', 'sz', 'Class ' + (r.suitability_class || '—') + ' · score ' + (r.score != null ? r.score : '—') +
-          ' · ROI ' + (r.roi_percent != null ? r.roi_percent + '%' : 'not estimated yet') + (r.recommendation ? ' · ' + r.recommendation : '')));
-        a.appendChild(body);
-        a.appendChild(node('i', 'fa-solid fa-file-pdf chev'));
-        box.appendChild(a);
-      });
+      box.innerHTML = rows.map(function (r) {
+        return '<a class="farm-item" href="/api/plots/' + parseInt(r.plot_id, 10) + '/passport.pdf">' +
+          '<div class="min-w-0"><div class="nm">' + (r.plot_name || 'Parcel') + ' · ' + (r.crop || '') + '</div>' +
+          '<div class="sz">Class ' + AgrilandEscape(r.suitability_class || '—') + ' · score ' + AgrilandEscape(r.score != null ? r.score : '—') +
+          ' · ROI ' + (r.roi_percent != null ? AgrilandEscape(r.roi_percent) + '%' : '—') + '</div></div>' +
+          '<i class="fa-solid fa-file-pdf chev"></i></a>';
+      }).join('');
     } catch (e) {
-      box.appendChild(node('div', 'text-muted', 'Could not load reports.'));
+      box.innerHTML = '<div class="text-muted">Could not load reports.</div>';
     }
   };
 
@@ -97,7 +139,6 @@
       const data = await res.json();
       if (!data.success) return alert(data.message || 'Could not save enterprise');
       const e = data.enterprise;
-      document.dispatchEvent(new CustomEvent('agriland:data-changed'));
       const box = el('enterprise-result');
       const body = el('ent-result-body');
       const badge = el('ent-score-badge');
@@ -113,6 +154,7 @@
           '<p class="mt-2 mb-0 text-muted">' + esc(e.notes) + '</p>';
       }
       if (box) box.style.display = 'block';
+      if (window.AgrilandUpdateStepper) window.AgrilandUpdateStepper();
     } catch (err) {
       alert('Network error saving enterprise');
     }
@@ -161,10 +203,9 @@
     }
     const orig = window.AgrilandShowView;
     window.AgrilandShowView = function (name) {
+      // reports / profile / admin are already loaded by nav.js's AgrilandShowView
       if (typeof orig === 'function') orig(name);
-      if (name === 'reports') window._agrilandLoadReports && window._agrilandLoadReports();
-      if (name === 'profile') window._agrilandLoadProfile && window._agrilandLoadProfile();
-      if (name === 'admin' && window.AgrilandLoadAdmin) window.AgrilandLoadAdmin();
+      if (name === 'home' && window.AgrilandUpdateStepper) window.AgrilandUpdateStepper();
     };
   });
 })();

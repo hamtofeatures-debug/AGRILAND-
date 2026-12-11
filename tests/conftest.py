@@ -57,6 +57,10 @@ def app(tmp_path):
         SESSION_COOKIE_SECURE = False
         GOOGLE_CLIENT_ID = 'test-client.apps.googleusercontent.com'
         ADMIN_EMAILS = frozenset({'admin@test.local'})
+        SPORA_UPLOAD_DIR = str(tmp_path / 'spora_uploads')
+        GEMINI_API_KEY = ''          # tests never call a real AI provider
+        GROQ_API_KEY = ''
+        GROQ_MODEL = ''
 
     application = create_app(TestConfig)
     limiter.clear()

@@ -52,6 +52,7 @@ self.addEventListener('fetch', (event) => {
 
     if (url.origin === self.location.origin && url.pathname.startsWith('/api/')) return;   // never touch the API
     if (url.pathname === '/sw.js') return;
+    if (url.pathname.startsWith('/media/')) return;   // private uploads (photos / videos): never cached here
 
     if (TILE_HOSTS.some((h) => url.hostname.endsWith(h))) {
         event.respondWith(tileStrategy(req));

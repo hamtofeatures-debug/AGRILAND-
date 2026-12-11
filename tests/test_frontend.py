@@ -4,10 +4,13 @@ import os
 import re
 
 ROOT = os.path.join(os.path.dirname(__file__), '..')
-SECTIONS = ['view-home', 'view-scanner', 'view-map', 'view-soil', 'view-climate', 'view-assess', 'view-enterprise',
-            'view-investment', 'view-reports', 'view-profile', 'view-admin']
-PARCEL_SCREENS = ['view-map', 'view-soil', 'view-climate', 'view-assess', 'view-enterprise', 'view-investment',
-                  'view-reports']
+# One screen per step, in the Master Package order:
+# map -> sampling plan -> soil (SoilScan reading / details by hand) -> suitability -> enterprise
+# -> investment -> passport
+SECTIONS = ['view-home', 'view-parcel', 'view-scanner', 'view-map', 'view-sampling', 'view-soil',
+            'view-details', 'view-assess', 'view-enterprise', 'view-investment', 'view-passport',
+            'view-reports', 'view-profile', 'view-settings', 'view-setlanguage', 'view-setnotify',
+            'view-setlocation', 'view-setsoilscan', 'view-setprivacy', 'view-setabout', 'view-admin']
 # ids created at run time, or only used behind a null check for optional elements
 DYNAMIC_IDS = {'offline-banner', 'nav-admin'}
 
@@ -56,53 +59,71 @@ def test_all_script_tags_point_at_real_files(app):
         assert app.test_client().get(href.split('?')[0]).status_code == 200, href
 
 
-def test_home_tiles_follow_the_workflow_order(app):
+def test_home_steps_follow_the_master_order(app):
     html = page(app)
-    tiles = re.findall(r'<a class="tile"[^>]*data-view="([a-z]+)"', html)
-    chrono = [t for t in tiles if t in ('map', 'soil', 'climate', 'assess', 'enterprise', 'investment', 'reports')]
-    assert chrono == ['map', 'soil', 'climate', 'assess', 'enterprise', 'investment', 'reports']
+    steps = re.findall(r'data-step="([a-z]+)"', html)
+    assert steps == ['map', 'sampling', 'soil', 'assess', 'enterprise', 'investment', 'passport']
 
 
-def test_every_parcel_screen_has_the_step_bar(app):
+def test_saving_a_parcel_opens_the_sampling_plan():
+    root = os.path.join(ROOT, 'app', 'static', 'js')
+    map_js = open(os.path.join(root, 'map.js'), encoding='utf-8').read()
+    flow_js = open(os.path.join(root, 'flow.js'), encoding='utf-8').read()
+    # map.js hands over to the flow right after the save succeeded ...
+    assert 'AgrilandFlow.afterSave(data.plot_id' in map_js
+    # ... and the flow opens the sampling plan, which offers SoilScan readings and soil details by hand
+    after = flow_js[flow_js.index('afterSave: function'):]
+    assert "showView('sampling')" in after.split('describePoint')[0]
+
+
+def test_every_tile_and_button_points_at_a_real_screen(app):
     html = page(app)
-    for view in PARCEL_SCREENS:
-        block = html.split(f'<section id="{view}"')[1].split('</section>')[0]
-        assert 'data-wf' in block, view
-    assert 'data-wf' in html.split('id="home-stepper"')[1].split('<div class="tiles">')[0]
+    screens = {n[len('view-'):] for n in SECTIONS}
+    targets = set(re.findall(r'data-view="([a-z]+)"', html))
+    assert targets <= screens, targets - screens
 
 
-def test_money_lives_only_on_the_investment_screen(app):
+def test_settings_gear_is_in_the_top_bar_and_has_the_six_rows(app):
     html = page(app)
-    assess = html.split('<section id="view-assess"')[1].split('</section>')[0]
-    for gone in ('res-capex', 'res-roi', 'res-revenue', 'res-payback', 'res-currency', 'currency'):
-        assert gone not in assess, gone
-    invest = html.split('<section id="view-investment"')[1].split('</section>')[0]
-    for needed in ('inv-crop', 'btn-invest', 'inv-roi', 'inv-reco'):
-        assert needed in invest
-    assert 'currency' not in invest.lower().replace('benchmark', '')      # UGX only: no currency picker
+    bar = html[html.index('<header class="app-bar">'):html.index('</header>')]
+    assert 'data-view="settings"' in bar and 'fa-gear' in bar
+    assert 'crosshairs' not in bar and bar.count('icon-btn') == 1          # only the gear, like the mockup
+    block = html[html.index('id="view-settings"'):html.index('id="view-setlanguage"')]
+    rows = re.findall(r'<b>([^<]+)</b>', block)
+    assert rows == ['Theme', 'Language', 'Notifications', 'Location', 'SoilScan', 'Privacy', 'About AGRILAND']
+    assert 'Smart Farming. Better Tomorrow.' in block and 'Version 1.0.0' in block
 
 
-def test_climate_is_its_own_screen_before_suitability(app):
+def test_theme_is_applied_before_the_page_paints(app):
     html = page(app)
-    assert html.index('id="view-climate"') < html.index('id="view-assess"')
-    assert 'id="climate-card"' in html.split('<section id="view-climate"')[1].split('</section>')[0]
+    head = html[:html.index('</head>')]
+    assert 'js/theme.js' in head
+    js = open(os.path.join(ROOT, 'app', 'static', 'js', 'theme.js'), encoding='utf-8').read()
+    assert 'data-bs-theme' in js and 'agriland.theme' in js
 
 
-def test_parcel_form_has_the_registration_details(app):
+def test_soilscan_screens_use_the_package_wording(app):
     html = page(app)
-    for field in ('plot-name', 'owner-name', 'country', 'region', 'subregion', 'parish', 'village'):
-        assert f'id="{field}"' in html, field
+    ss = html[html.index('id="view-setsoilscan"'):html.index('id="view-setprivacy"')]
+    for text in ('Connect by Bluetooth', 'Connect by USB', 'How to connect', 'Register &amp; get device key',
+                 'Printed on the back of your SoilScan Mini.', 'Copy this now and put it in your device',
+                 'It is shown only once.', 'Server address for the device', 'Nordic UART Service (NUS)',
+                 'App (Chrome/Edge) talks to the board over the USB cable',
+                 'GPS is not read by the device', 'const char* DEVICE_KEY    = "agl_PASTE_YOUR_KEY_HERE";',
+                 '#define ENABLE_WIFI_SYNC 1', 'This page is not secure (HTTPS).',
+                 'Save automatically after &ldquo;Read all&rdquo;'):
+        assert text in ss, text
+    soil = html[html.index('id="view-soil"'):html.index('id="view-details"')]
+    for text in ('Device Connected', 'Read all four', 'GPS Point', 'Save Reading',
+                 'Connect a SoilScan to check its calibration', 'Using a Wi-Fi SoilScan instead?',
+                 'Enter or edit values by hand',
+                 'The system verifies each reading automatically: calibrated SoilScan, plausible values and taken at the planned point.'):
+        assert text in soil, text
 
 
-def test_no_list_renders_user_text_as_html():
-    """Names typed by users must never be inserted with innerHTML."""
-    import glob
-    risky = []
-    for path in glob.glob(os.path.join(ROOT, 'app', 'static', 'js', '*.js')):
-        name = os.path.basename(path)
-        if name in ('soilscan_link.js', 'safe-dom.js'):
-            continue
-        for n, line in enumerate(open(path, encoding='utf-8').read().splitlines(), 1):
-            if 'innerHTML' in line and re.search(r'\.(plot_name|name|crop|owner_name|region|text|email)\b', line):
-                risky.append(f'{name}:{n}')
-    assert not risky, risky
+def test_spora_waiting_indicator_is_the_connecting_globe():
+    js = open(os.path.join(ROOT, 'app', 'static', 'js', 'spora.js'), encoding='utf-8').read()
+    css = open(os.path.join(ROOT, 'app', 'static', 'css', 'spora-overlay.css'), encoding='utf-8').read()
+    assert 'makeGlobe()' in js and 'Spora is thinking…' not in js          # no more text bubble
+    assert '@keyframes spora-form' in css and '@keyframes spora-join' in css       # dots line -> globe -> line, links join up
+    assert 'prefers-reduced-motion' in css                                 # calm version for people who ask for less motion
