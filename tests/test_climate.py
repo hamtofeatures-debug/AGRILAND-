@@ -103,7 +103,7 @@ def test_request_goes_only_to_nasa_with_the_right_parameters():
     assert url.startswith('https://power.larc.nasa.gov/')
     assert params['latitude'] == '2.765' and params['longitude'] == '32.299'
     assert params['parameters'] == 'PRECTOTCORR,T2M,T2M_MAX,T2M_MIN' and params['community'] == 'AG'
-    assert timeout[0] <= 5 and timeout[1] <= 15
+    assert timeout == (3, 8)
 
 
 # ------------------------------------------------------------------ saving a parcel

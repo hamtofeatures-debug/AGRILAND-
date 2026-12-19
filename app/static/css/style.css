@@ -86,6 +86,7 @@ body {
 .status-message { margin-top: 10px; font-size: 0.85rem; padding: 8px 12px; border-radius: 6px; display: none; }
 .status-message.success { display: block; background: #d8f3dc; color: var(--success); }
 .status-message.error { display: block; background: #fde8e8; color: var(--danger); }
+.status-message.info { display: block; background: #e7f1ff; color: var(--primary); }
 
 .result-card {
     margin-top: 14px; padding: 14px; background: var(--bg);

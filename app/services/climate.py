@@ -104,7 +104,7 @@ def fetch_power_climatology(lat, lng, http=None):
         resp = http.get(POWER_URL, params={
             'parameters': 'PRECTOTCORR,T2M,T2M_MAX,T2M_MIN', 'community': 'AG', 'format': 'JSON',
             'latitude': f'{lat:.3f}', 'longitude': f'{lng:.3f}'},
-            timeout=(4, 12), headers={'User-Agent': 'AGRILAND/1.0 (land suitability tool)'})
+            timeout=(3, 8), headers={'User-Agent': 'AGRILAND/1.0 (land suitability tool)'})
     except requests.RequestException:
         raise ClimateUnavailable('The climate service could not be reached right now.')
     if resp.status_code != 200:

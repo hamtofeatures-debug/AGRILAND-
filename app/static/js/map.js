@@ -15,6 +15,7 @@
     var youAccuracy = null;
     var watchId = null;
     var followYou = true;
+    var saveInProgress = false;
 
 
     function el(id) { return document.getElementById(id); }
@@ -79,7 +80,7 @@
             else pill.classList.remove("on");
         }
         var saveBtn = el("btn-save-plot");
-        if (saveBtn) saveBtn.disabled = points.length < 3 || m.ha <= 0;
+        if (saveBtn) saveBtn.disabled = saveInProgress || points.length < 3 || m.ha <= 0;
         if (polygon) polygon.setLatLngs(points);
     }
 
@@ -310,6 +311,7 @@
     }
 
     async function savePlot() {
+        if (saveInProgress) return;
         if (points.length < 3) return alert("Add at least 3 corners");
         var geom = toGeoJSON();
         var m = metrics(points);
@@ -325,6 +327,10 @@
             center_lat: points.reduce(function (s, p) { return s + p[0]; }, 0) / points.length,
             center_lng: points.reduce(function (s, p) { return s + p[1]; }, 0) / points.length
         };
+        saveInProgress = true;
+        var saveBtn = el("btn-save-plot");
+        if (saveBtn) saveBtn.disabled = true;
+        showStatus("Saving…", "info");
         try {
             var res = await fetch("/api/plots", {
                 method: "POST",
@@ -389,6 +395,9 @@
             showStatus(queued
                 ? "No connection. Parcel saved on this device and will upload automatically."
                 : "Network error", queued ? "success" : "error");
+        } finally {
+            saveInProgress = false;
+            refreshUI();
         }
     }
 
