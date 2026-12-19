@@ -93,8 +93,12 @@
           });
           if (res.ok) { await del(item.id); uploaded++; continue; }
           if (res.status === 401) break;                 // logged out: keep the queue
-          item.attempts = (item.attempts || 0) + 1;      // server rejected it
-          if (item.attempts >= MAX_ATTEMPTS) await del(item.id); else await put(item);
+          if (res.status >= 500) break;                  // server error: keep retrying later
+          item.attempts = (item.attempts || 0) + 1;      // client error (4xx): will never succeed
+          if (item.attempts >= MAX_ATTEMPTS) {
+            banner('Some offline items could not be uploaded (server rejected them). Please check and re-enter.', 'error');
+            await del(item.id);
+          } else await put(item);
         } catch (e) { break; }                           // network dropped again
       }
       if (uploaded) document.dispatchEvent(new CustomEvent('agriland:synced', { detail: { uploaded: uploaded } }));

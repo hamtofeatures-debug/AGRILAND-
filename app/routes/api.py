@@ -58,7 +58,7 @@ def app_config():
 
 @api_bp.route('/plots', methods=['GET'])
 def list_plots():
-    plots = (Plot.query.filter_by(user_id=current_user.id)
+    plots = (plots_query_for_user()
              .order_by(Plot.created_at.desc()).limit(100).all())
     return jsonify([{
         'id': p.id, 'name': p.name, 'owner_name': p.owner_name,
@@ -500,6 +500,13 @@ def plan_sampling_points(plot_id):
     planned = plan_from_geojson(geom, count) if geom else []
     if not planned and plot.center_lat is not None and plot.center_lng is not None:
         planned = plan_points_from_bbox(plot.center_lat, plot.center_lng, plot.area_ha or 1, count)
+    # Clear foreign key references before deleting sampling points
+    from app.models.soil import SoilReading
+    SoilReading.query.filter(
+        SoilReading.sampling_point_id.in_(
+            db.session.query(SamplingPoint.id).filter_by(plot_id=plot.id)
+        )
+    ).update({'sampling_point_id': None}, synchronize_session=False)
     SamplingPoint.query.filter_by(plot_id=plot.id).delete()
     for code, lat, lng in planned:
         db.session.add(SamplingPoint(plot_id=plot.id, point_code=code, lat=lat, lng=lng, status='Planned'))

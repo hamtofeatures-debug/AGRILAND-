@@ -17,6 +17,13 @@ const SHELL_URLS = [
     '/static/manifest.json',
     '/static/icons/icon-192.png',
     '/static/icons/icon-512.png',
+    '/static/css/app.css',
+    '/static/js/map.js',
+    '/static/js/offline.js',
+    '/static/js/auth-gate.js',
+    '/static/js/extras.js',
+    '/static/js/admin.js',
+    '/static/js/nav.js',
     '/static/vendor/bootstrap/bootstrap.min.css',
     '/static/vendor/bootstrap/bootstrap.bundle.min.js',
     '/static/vendor/leaflet/leaflet.css',
@@ -80,7 +87,7 @@ async function networkFirstPage(req) {
 
 async function cacheFirst(req) {
     const cache = await caches.open(SHELL_CACHE);
-    const hit = await cache.match(req, { ignoreSearch: false }) || await cache.match(req, { ignoreSearch: true });
+    const hit = await cache.match(req, { ignoreSearch: false });
     if (hit) return hit;
     try {
         const res = await fetch(req);

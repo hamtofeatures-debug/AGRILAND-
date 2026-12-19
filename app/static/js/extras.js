@@ -63,7 +63,7 @@
       }
       box.innerHTML = rows.map(function (r) {
         return '<a class="farm-item" href="/api/plots/' + parseInt(r.plot_id, 10) + '/passport.pdf">' +
-          '<div class="min-w-0"><div class="nm">' + (r.plot_name || 'Parcel') + ' · ' + (r.crop || '') + '</div>' +
+          '<div class="min-w-0"><div class="nm">' + AgrilandEscape(r.plot_name || 'Parcel') + ' · ' + AgrilandEscape(r.crop || '') + '</div>' +
           '<div class="sz">Class ' + AgrilandEscape(r.suitability_class || '—') + ' · score ' + AgrilandEscape(r.score != null ? r.score : '—') +
           ' · ROI ' + (r.roi_percent != null ? AgrilandEscape(r.roi_percent) + '%' : '—') + '</div></div>' +
           '<i class="fa-solid fa-file-pdf chev"></i></a>';

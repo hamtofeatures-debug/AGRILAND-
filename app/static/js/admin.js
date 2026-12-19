@@ -16,8 +16,6 @@
     async function refreshAdminVisibility() {
         const data = await me();
         const isAdmin = !!(data.authenticated && data.user && data.user.is_admin);
-        const nav = el('nav-admin');
-        if (nav) nav.style.display = isAdmin ? '' : 'none';
         const tile = el('tile-admin');
         if (tile) tile.style.display = isAdmin ? '' : 'none';
         window.AGRILAND_IS_ADMIN = isAdmin;

@@ -19,7 +19,8 @@ log = logging.getLogger(__name__)
 MAX_HISTORY = 12
 MAX_HISTORY_CHARS = 1500
 MAX_IMAGES = 4
-MAX_IMAGE_BYTES = 5 * 1024 * 1024
+# Matches SPORA_MAX_IMAGE_MB in config.py (default 10 MB)
+MAX_IMAGE_BYTES = 10 * 1024 * 1024
 
 DEFAULT_PHOTO_PROMPT = ('Please look at the attached photo(s) from my farm. Describe what you can see, what it might '
                         'mean, how sure you can be from a photo alone, and what I should check or do next.')
