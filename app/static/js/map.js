@@ -79,7 +79,7 @@
             else pill.classList.remove("on");
         }
         var saveBtn = el("btn-save-plot");
-        if (saveBtn) saveBtn.disabled = points.length < 3;
+        if (saveBtn) saveBtn.disabled = points.length < 3 || m.ha <= 0;
         if (polygon) polygon.setLatLngs(points);
     }
 
@@ -220,8 +220,7 @@
         map = L.map("map", {
             center: [CFG.lat, CFG.lng],
             zoom: CFG.zoom || 15,
-            zoomControl: false,
-            tap: true
+            zoomControl: false
         });
         window.AGRILAND_MAP = map;
 
@@ -305,7 +304,7 @@
         if (planBtn) planBtn.disabled = false;
         var pdf = el("btn-passport-pdf");
         if (pdf) {
-            pdf.style.display = "block";
+            pdf.style.display = "";
             pdf.href = "/api/plots/" + id + "/passport.pdf";
         }
     }
@@ -332,25 +331,45 @@
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify(payload)
             });
-            var data = await res.json();
+            var data;
+            try {
+                data = await res.json();
+            } catch (parseErr) {
+                showStatus("Server error (" + res.status + "). Please try again.", "error");
+                return;
+            }
+            if (!res.ok) {
+                showStatus(data.message || "Could not save (HTTP " + res.status + ")", "error");
+                return;
+            }
             if (data.success) {
                 finishOk(data.plot_id);
                 var rain = parseFloat((el("climate-rain") || {}).value);
                 var temp = parseFloat((el("climate-temp") || {}).value);
                 var typed = !isNaN(rain) || !isNaN(temp);
+                var climateMsg = "";
                 if (typed) {
-                    await fetch("/api/plots/" + data.plot_id + "/climate", {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({
-                            avg_annual_rainfall_mm: isNaN(rain) ? null : rain,
-                            avg_temp_c: isNaN(temp) ? null : temp
-                        })
-                    });
+                    try {
+                        var climateRes = await fetch("/api/plots/" + data.plot_id + "/climate", {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({
+                                avg_annual_rainfall_mm: isNaN(rain) ? null : rain,
+                                avg_temp_c: isNaN(temp) ? null : temp
+                            })
+                        });
+                        if (climateRes.ok) {
+                            climateMsg = "Climate: your own values are used.";
+                        } else {
+                            climateMsg = "Climate could not be saved. You can enter it later on the Assess tab.";
+                        }
+                    } catch (climateErr) {
+                        climateMsg = "Climate could not be saved. You can enter it later on the Assess tab.";
+                    }
                 }
                 var cl = data.climate || {};
                 var msg = "Parcel saved. ";
-                if (typed) msg += "Climate: your own values are used.";
+                if (typed) msg += climateMsg;
                 else if (data.climate_status === "filled")
                     msg += "Climate filled from the location: " + Number(cl.avg_annual_rainfall_mm).toLocaleString() + " mm/yr, " + cl.avg_temp_c + " °C (regional long-term average).";
                 else msg += "Climate is not available right now" + (data.climate_message ? " (" + data.climate_message + ")" : "") +
@@ -364,7 +383,7 @@
             }
         } catch (e) {
             var queued = false;
-            if (window.AgrilandOffline) {
+            if (window.AgrilandOffline && e.name === 'TypeError') {
                 try { queued = await AgrilandOffline.queueRequest("POST", "/api/plots", payload); } catch (err) {}
             }
             showStatus(queued
@@ -437,7 +456,6 @@
             var totalHa = plots.reduce(function (s, p) { return s + (p.area_ha || 0); }, 0);
             if (el("stat-parcels")) el("stat-parcels").textContent = plots.length;
             if (el("stat-area")) el("stat-area").textContent = totalHa.toFixed(2);
-            if (el("stat-readings")) el("stat-readings").textContent = plots.length;
             var box = el("farms-list");
             if (!box) return;
             if (!plots.length) {
@@ -473,6 +491,7 @@
             if (el("owner-name")) el("owner-name").value = plot.owner_name || "";
             if (el("country")) el("country").value = plot.country || "";
             if (el("region")) el("region").value = plot.region || "";
+            if (el("subregion")) el("subregion").value = plot.subregion || "";
             var geom = plot.geometry;
             if (typeof geom === "string") {
                 try { geom = JSON.parse(geom); } catch (e) { geom = null; }

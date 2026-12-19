@@ -11,6 +11,7 @@ If the network fails, callers fall back to built-in SPORA knowledge.
 
 from __future__ import annotations
 
+import html
 import re
 from urllib.parse import quote_plus
 
@@ -48,6 +49,7 @@ def needs_web(message: str) -> bool:
 
 def _clean_text(html_or_text: str, limit: int = 280) -> str:
     text = re.sub(r'<[^>]+>', ' ', html_or_text or '')
+    text = html.unescape(text)
     text = re.sub(r'\s+', ' ', text).strip()
     if len(text) > limit:
         text = text[: limit - 1].rsplit(' ', 1)[0] + '…'

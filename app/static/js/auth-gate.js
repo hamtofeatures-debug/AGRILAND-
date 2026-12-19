@@ -81,10 +81,9 @@
     window.AGRILAND_IS_ADMIN = !!(user && user.is_admin);
     var tileAdmin = el('tile-admin');
     if (tileAdmin) tileAdmin.style.display = window.AGRILAND_IS_ADMIN ? '' : 'none';
-    var navAdmin = el('nav-admin');
-    if (navAdmin) navAdmin.style.display = window.AGRILAND_IS_ADMIN ? '' : 'none';
     if (user && window.AgrilandOffline) AgrilandOffline.init(user.id);
     restoreDevice();
+    if (window.AgrilandMap && window.AgrilandMap.loadPlotsList) window.AgrilandMap.loadPlotsList();
   }
 
   function showAuth(msg) {

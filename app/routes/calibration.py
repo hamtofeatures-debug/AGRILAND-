@@ -75,7 +75,11 @@ def devices():
 @calibration_bp.route('/start', methods=['POST'])
 def start():
     data = request.get_json(silent=True) or {}
-    device = db.session.get(Device, int(data.get('device_id') or 0))
+    try:
+        device_id = int(data.get('device_id') or 0)
+    except (ValueError, TypeError):
+        return json_error(400, 'invalid', 'Invalid device ID.')
+    device = db.session.get(Device, device_id)
     if device is None:
         return json_error(404, 'not_found', 'Unknown device.')
     keys = cal.expand_choices(data.get('choices'))
