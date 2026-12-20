@@ -11,7 +11,9 @@ from reportlab.lib import colors
 from reportlab.lib.enums import TA_CENTER, TA_RIGHT
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle
+from reportlab.lib.utils import ImageReader
 from reportlab.platypus import Flowable, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+from PIL import Image as PILImage, ImageOps
 
 from app.utils import utcnow
 
@@ -110,6 +112,13 @@ def _money(value, currency):
     if value is None or value == '':
         return '—'
     return f'{value:,.0f} {currency or ""}'.strip()
+
+
+def _report_number(plot):
+    try:
+        return f'ALP-{int(getattr(plot, "id", None)):05d}'
+    except (TypeError, ValueError):
+        return 'ALP------'
 
 
 def _draw_path(canvas, commands, fill=None, stroke=None, line_width=1):
@@ -211,6 +220,84 @@ def draw_qr_stamp(canvas, x, y, width=110, height=54):
     canvas.line(width * 0.25, height * 0.34, width * 0.75, height * 0.34)
     canvas.line(width * 0.25, height * 0.30, width * 0.75, height * 0.30)
     canvas.restoreState()
+
+
+def draw_assessment_stamp(canvas, center_x, center_y, radius=25):
+    canvas.saveState()
+    canvas.setFillColor(colors.Color(1, 1, 1, alpha=0.88))
+    canvas.circle(center_x, center_y, radius, fill=1, stroke=0)
+    canvas.setStrokeColor(GREEN_800)
+    canvas.setLineWidth(1.4)
+    canvas.circle(center_x, center_y, radius, fill=0, stroke=1)
+    canvas.setLineWidth(0.6)
+    canvas.circle(center_x, center_y, radius - 3, fill=0, stroke=1)
+    canvas.setFillColor(GREEN_800)
+    canvas.setFont('Helvetica-Bold', 7)
+    canvas.drawCentredString(center_x, center_y + 5, 'AGRILAND')
+    canvas.setFont('Helvetica-Bold', 5.2)
+    canvas.drawCentredString(center_x, center_y - 3, 'LAND ASSESSMENT')
+    canvas.setFont('Helvetica', 4.8)
+    canvas.drawCentredString(center_x, center_y - 10, 'PASSPORT')
+    canvas.restoreState()
+
+
+class ParcelPhotoFlowable(Flowable):
+    def __init__(self, photo_bytes, report_number, area_text, width=CONTENT_WIDTH):
+        super().__init__()
+        self.width = width
+        self.height = 154
+        self.report_number = report_number
+        self.area_text = area_text
+        self.reader = None
+        self.pixel_width = 1
+        self.pixel_height = 1
+        if photo_bytes:
+            try:
+                with PILImage.open(BytesIO(photo_bytes)) as source:
+                    image = ImageOps.exif_transpose(source)
+                    image.thumbnail((1400, 900))
+                    if image.mode not in ('RGB', 'L'):
+                        image = image.convert('RGB')
+                    output = BytesIO()
+                    image.save(output, format='JPEG', quality=85, optimize=True)
+                    output.seek(0)
+                    self.reader = ImageReader(output)
+                    self.pixel_width, self.pixel_height = image.size
+            except Exception:
+                self.reader = None
+
+    def draw(self):
+        canvas = self.canv
+        canvas.setFillColor(GREEN_50)
+        canvas.roundRect(0, 0, self.width, self.height, 6, fill=1, stroke=0)
+        canvas.setStrokeColor(HAIR)
+        canvas.roundRect(0, 0, self.width, self.height, 6, fill=0, stroke=1)
+        image_box_height = 116
+        if self.reader is not None:
+            scale = min((self.width - 16) / self.pixel_width, image_box_height / self.pixel_height)
+            image_width = self.pixel_width * scale
+            image_height = self.pixel_height * scale
+            image_x = 8 + (self.width - 16 - image_width) / 2
+            image_y = 30 + (image_box_height - image_height) / 2
+            canvas.drawImage(self.reader, image_x, image_y, image_width, image_height)
+            canvas.setFillColor(colors.Color(0, 0, 0, alpha=0.65))
+            canvas.rect(image_x, image_y, image_width, 14, fill=1, stroke=0)
+            canvas.setFillColor(colors.white)
+            canvas.setFont('Helvetica-Bold', 6.5)
+            canvas.drawString(image_x + 5, image_y + 4, f'{self.report_number} | {self.area_text}')
+            stamp_x = min(image_x + image_width - 27, self.width - 33)
+            stamp_y = image_y + image_height - 27
+            draw_assessment_stamp(canvas, stamp_x, stamp_y)
+        else:
+            canvas.setFillColor(MUTED)
+            canvas.setFont('Helvetica', 9)
+            canvas.drawCentredString(self.width / 2, 82, 'Parcel photo unavailable')
+        canvas.setFillColor(INK)
+        canvas.setFont('Helvetica-Bold', 8)
+        canvas.drawString(8, 15, f'Report no. {self.report_number}   |   Area {self.area_text}')
+        canvas.setFillColor(MUTED)
+        canvas.setFont('Helvetica', 6.5)
+        canvas.drawRightString(self.width - 8, 15, 'Owner-uploaded parcel photo')
 
 
 class RoiChartFlowable(Flowable):
@@ -617,9 +704,11 @@ def _crop_comparison(assessments):
     return table
 
 
-def build_passport_pdf(plot, soil, assessment, enterprise=None, climate=None, app_url=None, assessments=None):
+def build_passport_pdf(plot, soil, assessment, enterprise=None, climate=None, app_url=None, assessments=None,
+                       photo=None, photo_bytes=None):
     app_url = (app_url or 'http://localhost:5000/').rstrip('/') + '/'
     generated = utcnow().strftime('%Y-%m-%d %H:%M')
+    report_number = _report_number(plot)
     crop_assessments = list(assessments) if assessments is not None else ([assessment] if assessment else [])
     if assessment is not None and assessment not in crop_assessments:
         crop_assessments.insert(0, assessment)
@@ -641,6 +730,7 @@ def build_passport_pdf(plot, soil, assessment, enterprise=None, climate=None, ap
         _p(plot.name, PARCEL), Spacer(1, 4),
         _label('Area', _measure(getattr(plot, 'area_ha', None), 'ha', 4)),
         _label('Perimeter', _measure(getattr(plot, 'perimeter_m', None), 'm', 1)),
+        _label('Report no.', report_number, SMALL),
     ]
     identity_right = [_p('Parcel map', SECTION_SMALL), ParcelMapFlowable(plot), Spacer(1, 3)]
     identity_right.extend(_p(line, SMALL) for line in coordinate_lines)
@@ -655,6 +745,11 @@ def build_passport_pdf(plot, soil, assessment, enterprise=None, climate=None, ap
         ('BOTTOMPADDING', (0, 0), (-1, -1), 8),
     ]))
     story.extend([identity, Spacer(1, 8)])
+    if photo is not None:
+        story.extend(_section('Parcel photo', report_number))
+        story.append(ParcelPhotoFlowable(
+            photo_bytes, report_number, _measure(getattr(plot, 'area_ha', None), 'ha', 4)))
+        story.append(Spacer(1, 8))
 
     story.extend(_section('Soil', f'{quality_text} · {mode}'))
     soil_cells = []

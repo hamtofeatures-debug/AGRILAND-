@@ -783,18 +783,73 @@
         }
     }
 
+    function renderPhoto(photo, id) {
+        var preview = el('pp-photo-preview');
+        var image = el('pp-photo-image');
+        var empty = el('pp-photo-empty');
+        var remove = el('btn-remove-photo');
+        var hasPhoto = !!(photo && id);
+        if (preview) preview.style.display = hasPhoto ? '' : 'none';
+        if (empty) empty.style.display = hasPhoto ? 'none' : '';
+        if (remove) remove.disabled = !hasPhoto;
+        if (image) {
+            if (hasPhoto) image.src = (photo.url || ('/api/plots/' + id + '/photo')) + '?v=' + Date.now();
+            else image.removeAttribute('src');
+        }
+    }
+
+    async function uploadPhoto(id, file) {
+        if (!id || !file) return;
+        say('pp-photo-status', 'Uploading photo…');
+        var body = new FormData();
+        body.append('photo', file);
+        try {
+            var res = await fetch('/api/plots/' + id + '/photo', { method: 'POST', body: body });
+            var data = {};
+            try { data = await res.json(); } catch (e) {}
+            if (!res.ok) throw new Error(data.message || 'The photo could not be uploaded.');
+            say('pp-photo-status', 'Photo uploaded. It will appear in the downloaded passport.', 'ok');
+            await loadPassport();
+        } catch (e) {
+            say('pp-photo-status', e.message || 'The photo could not be uploaded.', 'error');
+        } finally {
+            var input = el('pp-photo-input');
+            if (input) input.value = '';
+        }
+    }
+
+    async function removePhoto(id) {
+        if (!id) return;
+        say('pp-photo-status', 'Removing photo…');
+        try {
+            var res = await fetch('/api/plots/' + id + '/photo', { method: 'DELETE' });
+            var data = {};
+            try { data = await res.json(); } catch (e) {}
+            if (!res.ok) throw new Error(data.message || 'The photo could not be removed.');
+            renderPhoto(null, id);
+            say('pp-photo-status', 'Photo removed.', 'ok');
+        } catch (e) {
+            say('pp-photo-status', e.message || 'The photo could not be removed.', 'error');
+        }
+    }
+
     async function loadPassport() {
         var id = await ensurePlot();
         await refreshPlot();
         if (!id || !plot) {
             setText('pp-farm', 'No parcel selected');
+            setText('pp-report-number', '—');
+            renderPhoto(null, null);
             return;
         }
         var p = await getJson('/api/plots/' + id + '/passport');
         var d = p.ok ? p.data : {};
         var pl = d.plot || {};
         var soil = d.soil || null;
+        var reportNumber = d.report_number || d.passport_id || ('ALP-' + String(id).padStart(5, '0'));
         setText('pp-farm', pl.name || plot.name);
+        setText('pp-report-number', reportNumber);
+        renderPhoto(d.photo, id);
         setText('pp-size', pl.area_ha != null ? Number(pl.area_ha).toFixed(2) + ' ha' : '—');
         setText('pp-location', [pl.subregion, pl.region, pl.country].filter(Boolean).join(', ') || '—');
         setText('pp-ph', fmt(soil && soil.ph));
@@ -809,7 +864,7 @@
         el('btn-passport-pdf').href = pdf;
         var appUrl = d.app_url || window.location.origin + '/';
         drawQr(appUrl);
-        setText('pp-code', 'Parcel code P-' + String(plot.id).padStart(4, '0') + ' · ID ' + (d.passport_id || plot.id));
+        setText('pp-code', 'Report no. ' + reportNumber + ' · Parcel P-' + String(plot.id).padStart(4, '0'));
 
         var history = await loadAssessments();
         var hist = el('pp-history');
@@ -1015,6 +1070,12 @@
             var id = currentId();
             if (!id) return;
             if (await deleteParcel(id, plot && plot.name)) showView('home');
+        });
+        if (el('pp-photo-input')) el('pp-photo-input').addEventListener('change', function () {
+            uploadPhoto(currentId(), this.files && this.files[0]);
+        });
+        if (el('btn-remove-photo')) el('btn-remove-photo').addEventListener('click', function () {
+            removePhoto(currentId());
         });
         if (el('btn-share-passport')) el('btn-share-passport').addEventListener('click', sharePassport);
     });

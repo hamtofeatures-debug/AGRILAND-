@@ -51,6 +51,26 @@ def _iso(dt):
     return dt.isoformat() if dt else None
 
 
+def _photo_plot(plot_id):
+    plot, err = get_owned_plot(plot_id)
+    if err:
+        return None, err
+    if plot.user_id is None or plot.user_id != current_user.id:
+        return None, json_error(404, 'not_found', 'Parcel not found.')
+    return plot, None
+
+
+def _report_number(plot):
+    return f'ALP-{plot.id:05d}'
+
+
+def _current_users_photo(plot):
+    if plot.user_id is None or plot.user_id != current_user.id:
+        return None
+    from app.models import ParcelPhoto
+    return ParcelPhoto.query.filter_by(plot_id=plot.id).first()
+
+
 @api_bp.route('/config')
 def app_config():
     return jsonify({
@@ -383,6 +403,95 @@ def list_assessments(plot_id):
     return jsonify({'success': True, 'assessments': out})
 
 
+@api_bp.route('/plots/<int:plot_id>/photo', methods=['POST'])
+def upload_plot_photo(plot_id):
+    from werkzeug.exceptions import RequestEntityTooLarge
+    from app.models import ParcelPhoto
+    from app.services import parcel_photos, spora_media
+
+    plot, err = _photo_plot(plot_id)
+    if err:
+        return err
+    ok, wait = limiter.hit(f'parcel_photo_up:{current_user.id}', 20, 60)
+    if not ok:
+        return too_many(wait)
+    limit = current_app.config['PARCEL_PHOTO_MAX_BYTES']
+    try:
+        upload = request.files.get('photo')
+    except RequestEntityTooLarge:
+        return json_error(413, 'too_large', f'That photo is too big. Choose one up to {limit // 1048576} MB.')
+    if upload is None:
+        return json_error(400, 'invalid', 'Choose a parcel photo to upload.')
+    head = upload.stream.read(16)
+    kind, mime = spora_media.detect(head)
+    if kind != 'image' or mime not in parcel_photos.IMAGE_MIME_TYPES:
+        return json_error(415, 'unsupported', parcel_photos.UNSUPPORTED_PHOTO)
+    upload.stream.seek(0)
+    data = upload.stream.read(limit + 1)
+    if len(data) > limit:
+        return json_error(413, 'too_large', f'That photo is too big. Choose one up to {limit // 1048576} MB.')
+    if not data or not parcel_photos.valid_image(data):
+        return json_error(415, 'unsupported', parcel_photos.UNSUPPORTED_PHOTO)
+
+    previous = ParcelPhoto.query.filter_by(plot_id=plot.id).first()
+    previous_path = parcel_photos.path_for(previous) if previous else None
+    stored_name = parcel_photos.store(data, mime)
+    try:
+        if previous:
+            db.session.delete(previous)
+            db.session.flush()
+        photo = ParcelPhoto(plot_id=plot.id, stored_name=stored_name, mime=mime, size_bytes=len(data))
+        db.session.add(photo)
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        parcel_photos.remove_path(os.path.join(current_app.config['PARCEL_PHOTO_UPLOAD_DIR'], stored_name))
+        raise
+    if previous_path:
+        parcel_photos.remove_path(previous_path)
+    log_action(current_user.id, 'parcel_photo_uploaded', f'plot={plot.id}')
+    return jsonify({'success': True, 'photo': parcel_photos.photo_json(photo)})
+
+
+@api_bp.route('/plots/<int:plot_id>/photo', methods=['GET'])
+def get_plot_photo(plot_id):
+    from app.models import ParcelPhoto
+    from app.services import parcel_photos
+
+    plot, err = _photo_plot(plot_id)
+    if err:
+        return err
+    photo = ParcelPhoto.query.filter_by(plot_id=plot.id).first()
+    if photo is None:
+        return json_error(404, 'not_found', 'No parcel photo has been uploaded.')
+    try:
+        response = send_file(parcel_photos.path_for(photo), mimetype=photo.mime, conditional=True, max_age=0)
+    except FileNotFoundError:
+        return json_error(404, 'not_found', 'The parcel photo file is missing.')
+    response.headers['Cache-Control'] = 'private, no-cache'
+    response.headers['Content-Disposition'] = 'inline'
+    return response
+
+
+@api_bp.route('/plots/<int:plot_id>/photo', methods=['DELETE'])
+def delete_plot_photo(plot_id):
+    from app.models import ParcelPhoto
+    from app.services import parcel_photos
+
+    plot, err = _photo_plot(plot_id)
+    if err:
+        return err
+    photo = ParcelPhoto.query.filter_by(plot_id=plot.id).first()
+    if photo is None:
+        return json_error(404, 'not_found', 'No parcel photo has been uploaded.')
+    path = parcel_photos.path_for(photo)
+    db.session.delete(photo)
+    db.session.commit()
+    parcel_photos.remove_path(path)
+    log_action(current_user.id, 'parcel_photo_deleted', f'plot={plot.id}')
+    return jsonify({'success': True})
+
+
 @api_bp.route('/plots/<int:plot_id>', methods=['DELETE'])
 def delete_plot(plot_id):
     """Delete a parcel and everything that belongs to it. Only the owner can do this (an administrator may
@@ -390,12 +499,20 @@ def delete_plot(plot_id):
     from app.models.chat import ChatSession
     from app.models.enterprise import EnterprisePlan
     from app.models.sampling import ClimateData
+    from app.models import ParcelPhoto
+    from app.services import parcel_photos
 
     plot, err = get_owned_plot(plot_id)
     if err:
         return err
     if plot.user_id is not None and plot.user_id != current_user.id:
         return json_error(403, 'forbidden', 'Only the owner can delete this parcel.')
+
+    photo = ParcelPhoto.query.filter_by(plot_id=plot.id).first()
+    photo_path = parcel_photos.path_for(photo) if photo else None
+    if photo:
+        db.session.delete(photo)
+        db.session.flush()
 
     # Children first (readings point at sampling points), then the parcel itself.
     removed = {
@@ -404,26 +521,34 @@ def delete_plot(plot_id):
         'enterprise_plans': EnterprisePlan.query.filter_by(plot_id=plot.id).delete(synchronize_session=False),
         'climate': ClimateData.query.filter_by(plot_id=plot.id).delete(synchronize_session=False),
         'sampling_points': SamplingPoint.query.filter_by(plot_id=plot.id).delete(synchronize_session=False),
+        'photos': 1 if photo else 0,
     }
     # SPORA chats stay, they just stop pointing at a parcel that no longer exists.
     ChatSession.query.filter_by(plot_id=plot.id).update({'plot_id': None}, synchronize_session=False)
     pid = plot.id
     db.session.delete(plot)
     db.session.commit()
+    if photo_path:
+        parcel_photos.remove_path(photo_path)
     log_action(current_user.id, 'plot_deleted', f'plot={pid}')
     return jsonify({'success': True, 'deleted': removed})
 
 
 @api_bp.route('/plots/<int:plot_id>/passport')
 def passport(plot_id):
+    from app.services import parcel_photos
+
     plot, err = get_owned_plot(plot_id)
     if err:
         return err
     soil = latest_usable_soil(plot_id)
     assessments = _recent_assessments(plot_id, limit=None)
     assessment = assessments[0] if assessments else None
+    photo = _current_users_photo(plot)
     return jsonify({
-        'passport_id': f'ALP-{plot.id:05d}',
+        'passport_id': _report_number(plot),
+        'report_number': _report_number(plot),
+        'photo': parcel_photos.photo_json(photo) if photo else None,
         'app_url': _public_app_url(),
         'assessments': [{'id': a.id, 'crop': a.crop, 'suitability_class': a.suitability_class,
                          'score': a.score, 'created_at': _iso(a.created_at)} for a in assessments],
@@ -451,6 +576,7 @@ def passport(plot_id):
 @api_bp.route('/plots/<int:plot_id>/passport.pdf')
 def passport_pdf(plot_id):
     from app.models.enterprise import EnterprisePlan
+    from app.services import parcel_photos
     from app.services.report_service import build_passport_pdf
     plot, err = get_owned_plot(plot_id)
     if err:
@@ -460,10 +586,16 @@ def passport_pdf(plot_id):
     assessment = assessments[0] if assessments else None
     enterprise = (EnterprisePlan.query.filter_by(plot_id=plot_id)
                   .order_by(EnterprisePlan.created_at.desc()).first())
+    photo = _current_users_photo(plot)
+    try:
+        photo_bytes = parcel_photos.read_bytes(photo) if photo else None
+    except OSError:
+        photo_bytes = None
     buf = build_passport_pdf(plot, soil, assessment, enterprise, climatesvc.get_row(plot.id),
-                             app_url=_public_app_url(), assessments=assessments)
+                             app_url=_public_app_url(), assessments=assessments,
+                             photo=photo, photo_bytes=photo_bytes)
     return send_file(buf, mimetype='application/pdf', as_attachment=True,
-                     download_name=f'AGRILAND_Passport_{plot_id}.pdf')
+                     download_name=f'AGRILAND_Passport_ALP-{plot.id:05d}.pdf')
 
 
 @api_bp.route('/reports')

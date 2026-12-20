@@ -120,6 +120,9 @@ class Config:
     SPORA_MAX_VIDEO_BYTES = int(os.environ.get('SPORA_MAX_VIDEO_MB', 25)) * 1024 * 1024
     SPORA_MAX_ATTACHMENTS = 4                                      # per message
     SPORA_MAX_STORED_ATTACHMENTS = int(os.environ.get('SPORA_MAX_STORED_ATTACHMENTS', 200))   # per user
+
+    PARCEL_PHOTO_UPLOAD_DIR = os.environ.get('PARCEL_PHOTO_UPLOAD_DIR') or os.path.join(INSTANCE_DIR, 'parcel_photos')
+    PARCEL_PHOTO_MAX_BYTES = int(os.environ.get('PARCEL_PHOTO_MAX_MB', 8)) * 1024 * 1024
     TRUST_PROXY = _truthy('TRUST_PROXY')                          # set behind nginx/Render/Heroku
 
     # Run Alembic migrations automatically at start-up
