@@ -1,4 +1,5 @@
 """Branded Land Investment Passport PDF."""
+import json
 from io import BytesIO
 from xml.sax.saxutils import escape, quoteattr
 
@@ -223,6 +224,43 @@ def _month_strip(value):
     return table
 
 
+def _assessment_limiting_details(row):
+    try:
+        report = json.loads(getattr(row, 'report_json', '') or '{}')
+    except (TypeError, ValueError):
+        report = {}
+    if not isinstance(report, dict):
+        report = {}
+    suitability = report.get('suitability') or {}
+    if not isinstance(suitability, dict):
+        suitability = {}
+    qualities = suitability.get('qualities')
+    if not isinstance(qualities, dict) or not qualities:
+        try:
+            qualities = json.loads(getattr(row, 'limiting_qualities', '') or '{}')
+        except (TypeError, ValueError):
+            qualities = {}
+    if not isinstance(qualities, dict):
+        qualities = {}
+    return suitability, qualities
+
+
+def _limiting_factor(row):
+    suitability, qualities = _assessment_limiting_details(row)
+    key = suitability.get('most_limiting')
+    if not key:
+        limiting = [(name, detail) for name, detail in qualities.items()
+                    if isinstance(detail, dict) and detail.get('limiting')]
+        if limiting:
+            key = max(limiting, key=lambda item: item[1].get('rating') or 0)[0]
+    if not key:
+        return 'No major limiting factor'
+    detail = qualities.get(key) or {}
+    label = str(key).replace('_', ' ').capitalize()
+    note = detail.get('note') if isinstance(detail, dict) else None
+    return f'{label}: {note}' if note else label
+
+
 def _crop_comparison(assessments):
     latest = []
     seen = set()
@@ -235,7 +273,7 @@ def _crop_comparison(assessments):
     if not latest:
         return None
     data = [[_p('Crop', TABLE_HEAD), _p('Class', TABLE_HEAD), _p('Score', TABLE_HEAD),
-             _p('Investment', TABLE_HEAD), _p('ROI', TABLE_HEAD)]]
+             _p('Investment', TABLE_HEAD), _p('ROI', TABLE_HEAD), _p('Limiting factor', TABLE_HEAD)]]
     commands = [
         ('BACKGROUND', (0, 0), (-1, 0), GREEN_950),
         ('GRID', (0, 0), (-1, -1), 0.4, HAIR),
@@ -261,9 +299,10 @@ def _crop_comparison(assessments):
             _p(_measure(getattr(row, 'score', None), '%', 1), TABLE_CELL_CENTER),
             _p(_money(getattr(row, 'total_investment', None), getattr(row, 'currency', None)), TABLE_CELL_CENTER),
             _p(_measure(getattr(row, 'roi_percent', None), '%', 1), TABLE_CELL_CENTER),
+            _p(_limiting_factor(row), TABLE_CELL),
         ])
         commands.append(('BACKGROUND', (0, index), (-1, index), background))
-    table = Table(data, colWidths=[CONTENT_WIDTH * width for width in (0.25, 0.11, 0.14, 0.28, 0.22)],
+    table = Table(data, colWidths=[CONTENT_WIDTH * width for width in (0.18, 0.08, 0.10, 0.20, 0.14, 0.30)],
                   repeatRows=1)
     table.setStyle(TableStyle(commands))
     return table

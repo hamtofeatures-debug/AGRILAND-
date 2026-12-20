@@ -106,7 +106,7 @@ def test_passport_pdf(app, alice):
     })
     assert created.status_code == 200
     pid = created.get_json()['plot_id']
-    alice.post(f'/api/plots/{pid}/soil', GOOD_SOIL)
+    alice.post(f'/api/plots/{pid}/soil', {**GOOD_SOIL, 'ph': 4.0})
     alice.post(f'/api/plots/{pid}/assess', {'crop': 'Maize', 'currency': 'UGX'})
     alice.post(f'/api/plots/{pid}/assess', {'crop': 'Rice', 'currency': 'UGX'})
     passport = alice.get(f'/api/plots/{pid}/passport').get_json()
@@ -116,6 +116,7 @@ def test_passport_pdf(app, alice):
     assert r.status_code == 200 and r.data.startswith(b'%PDF')
     assert b'AGRILAND' in r.data and b'LAND PASSPORT' in r.data
     assert b'Maize' in r.data and b'Rice' in r.data
+    assert b'Soil reaction' in r.data and b'Limiting pH' in r.data
     assert b'Secret Owner' not in r.data and b'Secret Country' not in r.data
     assert b'https://agriland.example/' in r.data
     assert b'/passport.pdf' not in r.data
@@ -135,6 +136,20 @@ def test_crop_comparison_uses_distinct_suitability_colors():
     backgrounds = [command for command in table._bkgrndcmds if command[0] == 'BACKGROUND']
     assert backgrounds[1][3] == GREEN_100
     assert backgrounds[2][3] == RED_BG
+
+
+def test_limiting_factor_falls_back_to_stored_qualities():
+    import json
+    from types import SimpleNamespace
+    from app.services.report_service import _limiting_factor
+
+    row = SimpleNamespace(
+        report_json='{}',
+        limiting_qualities=json.dumps({'soil_reaction': {
+            'rating': 4, 'limiting': True, 'note': 'Limiting pH (4.0)',
+        }}),
+    )
+    assert _limiting_factor(row) == 'Soil reaction: Limiting pH (4.0)'
 
 
 def test_public_app_url_is_normalized_and_validated(app):
