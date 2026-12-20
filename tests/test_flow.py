@@ -123,6 +123,8 @@ def test_passport_pdf(app, alice):
     assert b'AGRILAND' in r.data and b'LAND PASSPORT' in r.data
     assert b'AGRILAND Land Investment Passport' in r.data
     assert b'Land Investment Passport' in r.data
+    assert b'Parcel map' in r.data and b'Reference latitude' in r.data
+    assert b'2.00045' in r.data and b'32.00045' in r.data
     assert b'Maize' in r.data and b'Rice' in r.data
     assert b'Soil reaction' in r.data and b'Limiting pH' in r.data
     assert b'Projected ROI comparison' in r.data and b'Key notes for review' in r.data
@@ -149,6 +151,16 @@ def test_crop_comparison_uses_distinct_suitability_colors():
     backgrounds = [command for command in table._bkgrndcmds if command[0] == 'BACKGROUND']
     assert backgrounds[1][3] == GREEN_100
     assert backgrounds[2][3] == RED_BG
+
+
+def test_parcel_map_handles_missing_geometry():
+    from types import SimpleNamespace
+    from app.services.report_service import build_passport_pdf
+
+    plot = SimpleNamespace(name='No map', geometry=None, center_lat=None, center_lng=None,
+                           area_ha=1, perimeter_m=100)
+    data = build_passport_pdf(plot, None, None, assessments=[]).getvalue()
+    assert b'Map not available' in data and b'Coordinates not recorded' in data
 
 
 def test_qr_stamp_has_matrix_and_passport_text():

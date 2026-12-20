@@ -312,6 +312,128 @@ class QRFlowable(Flowable):
                                badge * 0.64, badge * 0.72)
 
 
+def _geometry_rings(plot):
+    raw = getattr(plot, 'geometry', None)
+    if isinstance(raw, str):
+        try:
+            geometry = json.loads(raw)
+        except (TypeError, ValueError):
+            return []
+    elif isinstance(raw, dict):
+        geometry = raw
+    else:
+        return []
+    if not isinstance(geometry, dict):
+        return []
+    if geometry.get('type') == 'Polygon':
+        polygons = [geometry.get('coordinates') or []]
+    elif geometry.get('type') == 'MultiPolygon':
+        polygons = geometry.get('coordinates') or []
+    else:
+        return []
+    if not isinstance(polygons, list):
+        return []
+    rings = []
+    for polygon in polygons:
+        if not isinstance(polygon, list) or not polygon or not isinstance(polygon[0], list):
+            continue
+        ring = []
+        for point in polygon[0]:
+            if not isinstance(point, (list, tuple)) or len(point) < 2:
+                continue
+            lng = _numeric(point[0])
+            lat = _numeric(point[1])
+            if lng is not None and lat is not None:
+                ring.append((lng, lat))
+        if len(ring) >= 3:
+            rings.append(ring)
+    return rings
+
+
+def _plot_coordinates(plot):
+    lat = _numeric(getattr(plot, 'center_lat', None))
+    lng = _numeric(getattr(plot, 'center_lng', None))
+    if lat is not None and lng is not None:
+        return lat, lng
+    rings = _geometry_rings(plot)
+    if rings:
+        points = rings[0]
+        return (sum(point[1] for point in points) / len(points),
+                sum(point[0] for point in points) / len(points))
+    return None, None
+
+
+class ParcelMapFlowable(Flowable):
+    def __init__(self, plot, width=149, height=56):
+        super().__init__()
+        self.plot = plot
+        self.width = width
+        self.height = height
+        self.rings = _geometry_rings(plot)
+
+    def draw(self):
+        canvas = self.canv
+        canvas.setFillColor(GREEN_50)
+        canvas.roundRect(0, 0, self.width, self.height, 5, fill=1, stroke=0)
+        canvas.setStrokeColor(HAIR)
+        canvas.setLineWidth(0.5)
+        canvas.roundRect(0, 0, self.width, self.height, 5, fill=0, stroke=1)
+        if not self.rings:
+            canvas.setFillColor(MUTED)
+            canvas.setFont('Helvetica', 7)
+            canvas.drawCentredString(self.width / 2, self.height / 2, 'Map not available')
+            return
+        canvas.setStrokeColor(HAIR)
+        canvas.setLineWidth(0.25)
+        for index in range(1, 4):
+            x = self.width * index / 4
+            y = self.height * index / 4
+            canvas.line(x, 4, x, self.height - 4)
+            canvas.line(4, y, self.width - 4, y)
+        points = [point for ring in self.rings for point in ring]
+        cos_lat = math.cos(math.radians(sum(point[1] for point in points) / len(points)))
+        projected = [(lng * cos_lat, lat) for lng, lat in points]
+        min_x = min(point[0] for point in projected)
+        max_x = max(point[0] for point in projected)
+        min_y = min(point[1] for point in projected)
+        max_y = max(point[1] for point in projected)
+        span_x = max(max_x - min_x, 1e-9)
+        span_y = max(max_y - min_y, 1e-9)
+        scale = min((self.width - 12) / span_x, (self.height - 12) / span_y)
+        x_offset = (self.width - span_x * scale) / 2 - min_x * scale
+        y_offset = (self.height - span_y * scale) / 2 - min_y * scale
+
+        def project(lng, lat):
+            return lng * cos_lat * scale + x_offset, lat * scale + y_offset
+
+        for ring in self.rings:
+            path = canvas.beginPath()
+            for index, (lng, lat) in enumerate(ring):
+                x, y = project(lng, lat)
+                if index == 0:
+                    path.moveTo(x, y)
+                else:
+                    path.lineTo(x, y)
+            path.close()
+            canvas.setFillColor(GREEN_100)
+            canvas.setStrokeColor(GREEN_700)
+            canvas.setLineWidth(1)
+            canvas.drawPath(path, fill=1, stroke=1)
+        lat, lng = _plot_coordinates(self.plot)
+        if lat is not None and lng is not None:
+            x, y = project(lng, lat)
+            x = max(4, min(self.width - 4, x))
+            y = max(4, min(self.height - 4, y))
+            canvas.setFillColor(RED)
+            canvas.circle(x, y, 2, fill=1, stroke=0)
+            canvas.setFillColor(INK)
+            canvas.setFont('Helvetica', 5)
+            canvas.drawString(x + 3, y + 3, 'Center')
+        canvas.setFillColor(MUTED)
+        canvas.setFont('Helvetica', 5)
+        canvas.drawRightString(self.width - 4, self.height - 8, 'N')
+
+
 def _section(title, badge=None):
     table = Table([[_p(title, SECTION), _p(badge or '', BADGE)]],
                   colWidths=[CONTENT_WIDTH * 0.72, CONTENT_WIDTH * 0.28])
@@ -507,21 +629,22 @@ def build_passport_pdf(plot, soil, assessment, enterprise=None, climate=None, ap
     mode = mode or ('Manual' if soil else '—')
     story = []
 
-    stamp_text = quality_text.upper()
-    stamp_color = GREEN_800 if quality == 'Validated' else (AMBER if soil else MUTED)
-    stamp_bg = GREEN_100 if quality == 'Validated' else (AMBER_BG if soil else colors.white)
-    stamp_style = ParagraphStyle(
-        'PassportStamp', parent=BODY, fontName='Helvetica-Bold', fontSize=10, leading=12,
-        alignment=TA_CENTER, textColor=stamp_color, borderColor=stamp_color, borderWidth=1.5,
-        borderPadding=6, backColor=stamp_bg,
-    )
+    coordinates = _plot_coordinates(plot)
+    if coordinates[0] is not None and coordinates[1] is not None:
+        coordinate_lines = [
+            f'Reference latitude: {coordinates[0]:.5f}',
+            f'Longitude: {coordinates[1]:.5f}',
+        ]
+    else:
+        coordinate_lines = ['Coordinates not recorded']
     identity_left = [
         _p(plot.name, PARCEL), Spacer(1, 4),
         _label('Area', _measure(getattr(plot, 'area_ha', None), 'ha', 4)),
         _label('Perimeter', _measure(getattr(plot, 'perimeter_m', None), 'm', 1)),
     ]
-    identity = Table([[identity_left, [_p(stamp_text, stamp_style)]]],
-                     colWidths=[CONTENT_WIDTH - 155, 155])
+    identity_right = [_p('Parcel map', SECTION_SMALL), ParcelMapFlowable(plot), Spacer(1, 3)]
+    identity_right.extend(_p(line, SMALL) for line in coordinate_lines)
+    identity = Table([[identity_left, identity_right]], colWidths=[CONTENT_WIDTH - 165, 165])
     identity.setStyle(TableStyle([
         ('VALIGN', (0, 0), (-1, -1), 'TOP'),
         ('BACKGROUND', (0, 0), (-1, -1), GREEN_50),
