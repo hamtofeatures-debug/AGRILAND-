@@ -98,12 +98,27 @@ def test_enterprise_requires_assessment(alice):
     assert alice.post(f'/api/plots/{pid}/enterprise', {}).status_code == 422
 
 
-def test_passport_pdf(alice):
+def test_passport_pdf(app, alice):
+    app.config['APP_BASE_URL'] = 'https://agriland.example/'
     pid = make_plot(alice, 'A very long parcel name ' * 6)
     alice.post(f'/api/plots/{pid}/soil', GOOD_SOIL)
     alice.post(f'/api/plots/{pid}/assess', {'crop': 'Maize', 'currency': 'UGX'})
+    passport = alice.get(f'/api/plots/{pid}/passport').get_json()
+    assert passport['app_url'] == 'https://agriland.example/'
     r = alice.get(f'/api/plots/{pid}/passport.pdf')
     assert r.status_code == 200 and r.data.startswith(b'%PDF')
+    assert b'AGRILAND' in r.data
+    assert b'https://agriland.example/' in r.data
+    assert b'/passport.pdf' not in r.data
+
+
+def test_public_app_url_is_normalized_and_validated(app):
+    client = app.test_client()
+    app.config['APP_BASE_URL'] = 'https://agriland.example/agriland?old=1#top'
+    assert client.get('/api/config').get_json()['app_url'] == 'https://agriland.example/agriland/'
+    app.config['APP_BASE_URL'] = 'not-a-url'
+    response = client.get('/api/config', base_url='https://request.example/')
+    assert response.get_json()['app_url'] == 'https://request.example/'
 
 
 def test_sampling_and_climate_validation(alice):

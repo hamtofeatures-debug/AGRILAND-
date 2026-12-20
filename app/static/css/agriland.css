@@ -165,19 +165,23 @@ h1, h2, h3, h4, h5 { font-weight: 700; letter-spacing: -.01em; }
 
 /* ---------- land passport ---------- */
 .passport { background: #fff; border-radius: 22px; box-shadow: 0 10px 34px rgba(20,70,35,.15); padding: 22px 22px 0; text-align: center; overflow: hidden; position: relative; max-width: 460px; margin: 0 auto; }
+.passport > * { position: relative; z-index: 1; }
+.passport > .passport-watermark { position: absolute; inset: 0; z-index: 0; display: flex; align-items: center; justify-content: center; color: var(--g800); opacity: .055; font-size: 3.2rem; font-weight: 800; letter-spacing: .08em; transform: rotate(-28deg); pointer-events: none; user-select: none; }
 .passport .brandrow { display: flex; align-items: center; justify-content: center; gap: 8px; color: var(--g800); font-weight: 800; letter-spacing: .6px; }
 .passport .brandrow .logo-ring { stroke: var(--g800); } .passport .brandrow .logo-leaf { stroke: var(--g600); } .passport .brandrow .logo-leaf-fill { fill: var(--g600); }
 .passport .brandrow .logo-field { fill: var(--g700); } .passport .brandrow .logo-field2 { fill: #6cc04a; }
 .passport h3 { margin: 6px 0 12px; font-weight: 800; }
-.pp-rows { text-align: left; font-size: .95rem; }
+.pp-rows { text-align: left; font-size: .95rem; margin: 0; }
 .pp-rows div { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--line); }
-.pp-rows span:first-child { color: var(--muted); }
-.pp-rows b { text-align: right; }
+.pp-rows dt { color: var(--muted); font-weight: 400; }
+.pp-rows dd { margin: 0; text-align: right; font-weight: 700; overflow-wrap: anywhere; }
 .stamp-verified { display: inline-flex; align-items: center; gap: 8px; border: 3px solid var(--g700); color: var(--g700); border-radius: 10px; padding: 6px 16px; font-weight: 800; letter-spacing: 2px; transform: rotate(-4deg); margin: 16px 0 10px; font-size: 1.15rem; }
 .stamp-verified.pending { border-color: var(--amber); color: #b87400; }
 .qr-box { display: inline-block; padding: 8px; background: #fff; border: 1px solid var(--line); border-radius: 12px; }
 .pp-foot { margin: 14px -22px 0; padding: 14px 22px 26px; font-size: .85rem; position: relative; background: linear-gradient(180deg, #fff, #f0f7ea); }
 .pp-foot::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 14px; background: linear-gradient(90deg, var(--g700), #d8c04a, var(--g700)); }
+.passport a:focus-visible, .passport .btn:focus-visible { outline: 3px solid var(--g800); outline-offset: 3px; }
+.passport .text-muted { color: var(--muted) !important; }
 
 /* ---------- login / register ---------- */
 .auth-hero { text-align: center; color: #fff; padding: 26px 16px 70px; background: linear-gradient(180deg, rgba(10,50,22,.2), rgba(10,50,22,.75)), url('../img/hero.svg') center/cover; }

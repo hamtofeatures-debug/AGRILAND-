@@ -1,5 +1,6 @@
 import json
 import os
+from urllib.parse import urlparse
 
 from flask import Blueprint, current_app, jsonify, request, send_file
 from flask_login import current_user
@@ -28,6 +29,14 @@ api_bp = Blueprint('api', __name__)
 SPORA_MAX_CHARS = 2000
 
 
+def _public_app_url():
+    configured = current_app.config.get('APP_BASE_URL')
+    parsed = urlparse(configured or request.url_root)
+    if parsed.scheme not in ('http', 'https') or not parsed.netloc:
+        parsed = urlparse(request.url_root)
+    return parsed._replace(path=parsed.path.rstrip('/') + '/', params='', query='', fragment='').geturl()
+
+
 @api_bp.before_request
 def require_account_and_csrf():
     """Default-deny for the whole API: login for everything except /config, CSRF on writes."""
@@ -50,6 +59,7 @@ def app_config():
         'default_zoom': current_app.config['DEFAULT_ZOOM'],
         'region_name': current_app.config['DEFAULT_REGION_NAME'],
         'app_name': current_app.config['APP_NAME'],
+        'app_url': _public_app_url(),
         'google_client_id': current_app.config.get('GOOGLE_CLIENT_ID') or '',
     })
 
@@ -407,6 +417,7 @@ def passport(plot_id):
                   .order_by(Assessment.created_at.desc()).first())
     return jsonify({
         'passport_id': f'ALP-{plot.id:05d}',
+        'app_url': _public_app_url(),
         'system': 'AGRILAND – Land Investment Decision Support',
         'generated_at': utcnow().isoformat() + 'Z',
         'disclaimer': 'Decision-support summary with indicative figures. Not a legal title or loan appraisal.',
@@ -440,7 +451,8 @@ def passport_pdf(plot_id):
                   .order_by(Assessment.created_at.desc()).first())
     enterprise = (EnterprisePlan.query.filter_by(plot_id=plot_id)
                   .order_by(EnterprisePlan.created_at.desc()).first())
-    buf = build_passport_pdf(plot, soil, assessment, enterprise, climatesvc.get_row(plot.id))
+    buf = build_passport_pdf(plot, soil, assessment, enterprise, climatesvc.get_row(plot.id),
+                             app_url=_public_app_url())
     return send_file(buf, mimetype='application/pdf', as_attachment=True,
                      download_name=f'AGRILAND_Passport_{plot_id}.pdf')
 
