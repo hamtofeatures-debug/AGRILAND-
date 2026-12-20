@@ -1,4 +1,4 @@
-"""SPORA's AI brain: Google Gemini first, Groq as a text-only fallback.
+"""SPORA's AI brain: Gemini first, then Groq and Mistral as text-only fallbacks.
 
 Adapted from the Spora AI starter project and hardened for AGRILAND:
   * API keys only ever live on the server (environment), never in the browser;
@@ -54,8 +54,12 @@ def groq_ready():
     return bool(_cfg('GROQ_API_KEY') and _cfg('GROQ_MODEL') and _cfg('SPORA_FALLBACK_ENABLED', True))
 
 
+def mistral_ready():
+    return bool(_cfg('MISTRAL_API_KEY') and _cfg('MISTRAL_MODEL') and _cfg('SPORA_FALLBACK_ENABLED', True))
+
+
 def is_enabled():
-    return bool(_cfg('SPORA_AI_ENABLED', True)) and (gemini_ready() or groq_ready())
+    return bool(_cfg('SPORA_AI_ENABLED', True)) and (gemini_ready() or groq_ready() or mistral_ready())
 
 
 def status():
@@ -66,6 +70,8 @@ def status():
         names.append('Google Gemini')
     if on and groq_ready():
         names.append('Groq')
+    if on and mistral_ready():
+        names.append('Mistral AI')
     return {'enabled': on, 'providers': names, 'vision': bool(on and gemini_ready())}
 
 
@@ -188,6 +194,32 @@ def _call_groq(message, history, context):
     return text
 
 
+def _call_mistral(message, history, context):
+    import requests
+
+    response = requests.post(
+        'https://api.mistral.ai/v1/chat/completions',
+        headers={'Authorization': 'Bearer ' + _cfg('MISTRAL_API_KEY'),
+                 'Content-Type': 'application/json'},
+        json={
+            'model': _cfg('MISTRAL_MODEL') or 'mistral-small-latest',
+            'messages': build_groq_messages(message, history, context),
+            'temperature': 0.4,
+            'max_tokens': int(_cfg('SPORA_AI_MAX_TOKENS', 900)),
+        },
+        timeout=float(_cfg('SPORA_AI_TIMEOUT', 20)),
+    )
+    response.raise_for_status()
+    choices = response.json().get('choices') or []
+    content = (choices[0].get('message') or {}).get('content') if choices else ''
+    if isinstance(content, list):
+        content = ' '.join(str(part.get('text', '')) for part in content if isinstance(part, dict))
+    text = (content or '').strip()
+    if not text:
+        raise RuntimeError('empty response')
+    return text
+
+
 def _why(exc):
     code = getattr(exc, 'status_code', None) or getattr(exc, 'code', None)
     return f'{type(exc).__name__}' + (f' ({code})' if code else '')
@@ -206,7 +238,7 @@ def plain_text(text):
 # --------------------------------------------------------------------------- entry point
 def generate(message, history, context, images=None):
     """Return {'reply', 'provider', 'images_used'} or raise AIUnavailable.
-    Gemini answers first (and is the only one that sees photos); Groq answers text if Gemini fails."""
+    Gemini answers first (and is the only one that sees photos); Groq and Mistral answer text as fallbacks."""
     if not is_enabled():
         raise AIUnavailable('not configured')
     images = list(images or [])
@@ -221,4 +253,9 @@ def generate(message, history, context, images=None):
             return {'reply': plain_text(_call_groq(message, history, context)), 'provider': 'groq', 'images_used': False}
         except Exception as exc:
             log.warning('SPORA Groq failed: %s', _why(exc))
+    if mistral_ready():
+        try:
+            return {'reply': plain_text(_call_mistral(message, history, context)), 'provider': 'mistral', 'images_used': False}
+        except Exception as exc:
+            log.warning('SPORA Mistral failed: %s', _why(exc))
     raise AIUnavailable('providers failed')

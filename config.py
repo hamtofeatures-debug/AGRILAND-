@@ -106,6 +106,8 @@ class Config:
     GEMINI_MODEL = os.environ.get('GEMINI_MODEL', 'gemini-2.5-flash')
     GROQ_API_KEY = os.environ.get('GROQ_API_KEY', '')
     GROQ_MODEL = os.environ.get('GROQ_MODEL', '')
+    MISTRAL_API_KEY = os.environ.get('MISTRAL_API_KEY', '').strip()
+    MISTRAL_MODEL = os.environ.get('MISTRAL_MODEL', 'mistral-small-latest').strip()
     SPORA_FALLBACK_ENABLED = os.environ.get('SPORA_FALLBACK_ENABLED', 'true').lower() != 'false'
     SPORA_AI_TIMEOUT = float(os.environ.get('SPORA_AI_TIMEOUT', 20))                 # seconds per provider call
     SPORA_AI_MAX_TOKENS = int(os.environ.get('SPORA_AI_MAX_TOKENS', 900))

@@ -68,6 +68,7 @@ Readings saved by the old demo button before the `is_simulated` flag existed can
 | `DATABASE_URL` | Defaults to SQLite in `instance/` |
 | `AUTO_MIGRATE` | `0` to run `flask db upgrade` yourself |
 | `MAX_PLOTS_PER_USER`, `MAX_POLYGON_POINTS`, `LOGIN_LIMIT`, `SPORA_LIMIT` | Abuse limits (see `config.py`) |
+| `MISTRAL_API_KEY`, `MISTRAL_MODEL` | Optional server-side Mistral fallback for SPORA; keys never go to the browser |
 
 ## Security model
 
@@ -102,7 +103,7 @@ It follows the same rules as the Master Package: **nothing is ever guessed**. If
 4. **Suitability**: needs pH, moisture, texture and at least two of N/P/K; shows the factor checklist, score, limiting factors and the other crops assessed
 5. **Enterprise** plan
 6. **Investment**: cost, revenue, profit chart, ROI, payback and the Invest / Proceed with caution / Do not invest rule
-7. **Passport**: verified stamp, a scannable QR code and link to the AGRILAND app, PDF download, sharing, and assessment history. Set `APP_BASE_URL` to the public app origin so scanned codes work after deployment. **Reports** lists one card per parcel; tapping a farm on Home opens its **parcel** screen with a tile for every step
+7. **Passport**: verified stamp, a scannable QR code and link to the AGRILAND app, PDF download, sharing, and assessment history. The PDF includes an AGRILAND logo and stamp plus a latest-result-per-crop comparison; owner, location, and detailed enterprise notes are omitted. Set `APP_BASE_URL` to the public app origin so scanned codes work after deployment. **Reports** lists one card per parcel; tapping a farm on Home opens its **parcel** screen with a tile for every step
 
 Scan (SoilScan registration) is available at any time from the bottom bar.
 
@@ -129,7 +130,7 @@ SPORA reads the farmer's own data (parcel, soil and how far to trust it, rainfal
 
 ## SPORA's AI brain (from the Spora AI starter project)
 
-SPORA can answer with **Google Gemini** (photos too) and fall back to **Groq** (text only). Set `GEMINI_API_KEY` (and optionally `GROQ_API_KEY` + `GROQ_MODEL`) in the environment, set `GEMINI_MODEL` to a model your Google AI Studio project can use, run `flask db upgrade` (migration 0007) and install `requirements.txt`. With no key, or if a provider fails, SPORA keeps answering from its built-in knowledge, so farmers are never left without an answer.
+SPORA can answer with **Google Gemini** (photos too), then fall back to **Groq** and **Mistral AI** (text only). Set `GEMINI_API_KEY` (and optionally `GROQ_API_KEY` + `GROQ_MODEL`, or `MISTRAL_API_KEY` + `MISTRAL_MODEL`) in the environment, set `GEMINI_MODEL` to a model your Google AI Studio project can use, run `flask db upgrade` (migration 0007) and install `requirements.txt`. With no key, or if a provider fails, SPORA keeps answering from its built-in knowledge, so farmers are never left without an answer.
 
 How the starter was adapted: it used a shared demo user, a separate SQLite file, no login, no CSRF and no limits. Here the AI sits behind AGRILAND's login and CSRF, chats are stored in the existing database, each farmer is capped (`SPORA_AI_PER_MINUTE`, `SPORA_AI_DAILY_LIMIT`), keys never reach the browser, and provider errors are logged on the server but never shown to the farmer.
 

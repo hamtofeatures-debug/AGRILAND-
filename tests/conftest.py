@@ -61,6 +61,8 @@ def app(tmp_path):
         GEMINI_API_KEY = ''          # tests never call a real AI provider
         GROQ_API_KEY = ''
         GROQ_MODEL = ''
+        MISTRAL_API_KEY = ''
+        MISTRAL_MODEL = 'mistral-test'
 
     application = create_app(TestConfig)
     limiter.clear()

@@ -1,4 +1,4 @@
-"""SPORA's AI brain (Gemini first, Groq fallback). Providers are stubbed: no test calls a real service."""
+"""SPORA's AI brain (Gemini first, Groq and Mistral fallbacks). Providers are stubbed."""
 import io
 
 import pytest
@@ -98,6 +98,41 @@ def test_groq_answers_text_when_gemini_fails_and_never_sees_photos(alice, app, m
     body = ask(alice, 'Weeding advice?', attachment_ids=[att['id']])
     assert body['reply'].startswith('Groq says') and body['source'] == 'Spora AI · Groq'
     assert 'could not look at your photo' in body['reply']
+
+
+def test_mistral_is_the_final_text_fallback(alice, app, monkeypatch):
+    app.config.update(GEMINI_API_KEY='k', GROQ_API_KEY='g', GROQ_MODEL='some-model',
+                      MISTRAL_API_KEY='m', MISTRAL_MODEL='mistral-test')
+    monkeypatch.setattr(spora_llm, '_call_gemini', lambda *a: (_ for _ in ()).throw(RuntimeError('gemini down')))
+    monkeypatch.setattr(spora_llm, '_call_groq', lambda *a: (_ for _ in ()).throw(RuntimeError('groq down')))
+    monkeypatch.setattr(spora_llm, '_call_mistral', lambda *a: 'Mistral says: weed early.')
+    body = ask(alice, 'Weeding advice?')
+    assert body['reply'].startswith('Mistral says') and body['source'] == 'Spora AI · Mistral AI'
+
+
+def test_mistral_request_uses_the_configured_model_and_server_key(app, monkeypatch):
+    import requests
+
+    seen = {}
+
+    class Response:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {'choices': [{'message': {'content': 'Hello'}}]}
+
+    def post(url, **kwargs):
+        seen.update(url=url, kwargs=kwargs)
+        return Response()
+
+    monkeypatch.setattr(requests, 'post', post)
+    with app.app_context():
+        app.config.update(MISTRAL_API_KEY='test-mistral-key', MISTRAL_MODEL='mistral-test')
+        assert spora_llm._call_mistral('Hello', [], {}) == 'Hello'
+    assert seen['url'] == 'https://api.mistral.ai/v1/chat/completions'
+    assert seen['kwargs']['json']['model'] == 'mistral-test'
+    assert seen['kwargs']['headers']['Authorization'] == 'Bearer test-mistral-key'
 
 
 def test_when_every_provider_fails_the_built_in_answer_is_used(alice, app, monkeypatch):
