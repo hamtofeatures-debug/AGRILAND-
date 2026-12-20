@@ -286,7 +286,6 @@ PLAIN_LIMITING = {
 
 
 def plain_limiting_message(limiting_key, suitability_class=None):
-    cfg = load_thresholds()
     key = (limiting_key or '').replace(' ', '_').lower()
     msg = PLAIN_LIMITING.get(key) or PLAIN_LIMITING.get(limiting_key) or (
         f'Main limitation: {limiting_key or "not identified"}.'

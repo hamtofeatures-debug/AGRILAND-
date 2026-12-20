@@ -1,7 +1,7 @@
 import hashlib
 import os
 
-from flask import Blueprint, Response, current_app, jsonify, render_template, send_file
+from flask import Blueprint, Response, current_app, jsonify, redirect, render_template, send_file, url_for
 from flask_login import current_user
 
 main_bp = Blueprint('main', __name__)
@@ -65,6 +65,11 @@ def service_worker():
     resp.headers['Cache-Control'] = 'no-cache'
     resp.headers['Service-Worker-Allowed'] = '/'
     return resp
+
+
+@main_bp.route('/favicon.ico')
+def favicon():
+    return redirect(url_for('static', filename='img/logo.svg'), code=302)
 
 
 @main_bp.route('/healthz')

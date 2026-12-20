@@ -127,3 +127,22 @@ def test_spora_waiting_indicator_is_the_connecting_globe():
     assert 'makeGlobe()' in js and 'Spora is thinking…' not in js          # no more text bubble
     assert '@keyframes spora-form' in css and '@keyframes spora-join' in css       # dots line -> globe -> line, links join up
     assert 'prefers-reduced-motion' in css                                 # calm version for people who ask for less motion
+
+
+def test_service_worker_precache_files_exist():
+    """Every URL the service worker precaches must exist (a typo here silently breaks offline start)."""
+    import os
+    import re
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    src = open(os.path.join(root, 'app', 'static', 'sw.js'), encoding='utf-8').read()
+    block = src[src.index('const SHELL_URLS'):src.index('];', src.index('const SHELL_URLS'))]
+    urls = re.findall(r"'(/[^']*)'", block)
+    assert len(urls) > 10
+    missing = [u for u in urls if u.startswith('/static/') and not os.path.isfile(os.path.join(root, 'app', u.lstrip('/')))]
+    assert not missing, missing
+
+
+def test_favicon_does_not_404(app):
+    client = app.test_client()
+    r = client.get('/favicon.ico')
+    assert r.status_code == 302 and r.headers['Location'].endswith('/static/img/logo.svg')
