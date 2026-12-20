@@ -7,7 +7,7 @@ from flask_login import current_user
 from app import db
 from app.models import Assessment, Plot, SoilReading
 from app.models.sampling import Device, SamplingPoint
-from app.security import (CURRENCIES, admin_required, clean_text, client_ip, csrf_guard,
+from app.security import (CURRENCIES, admin_required, clean_text, csrf_guard,
                           generate_device_key, get_owned_plot, get_owned_point, json_error, latest_usable_soil, limiter,
                           missing_soil_inputs, owned_plot_ids, parse_float, plots_query_for_user,
                           too_many, validate_crop, validate_currency, validate_geojson_polygon,
