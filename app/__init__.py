@@ -14,8 +14,7 @@ login_manager.login_view = None  # API returns 401 JSON instead of redirecting
 
 
 class AgrilandRequest(Request):
-    """Every request body is capped at MAX_CONTENT_LENGTH (1 MB), except the SPORA photo / video upload,
-    which may carry a photo or a short video."""
+    """Cap request bodies, with explicit limits for SPORA media and parcel-photo uploads."""
 
     @property
     def max_content_length(self):
@@ -23,6 +22,9 @@ class AgrilandRequest(Request):
             from flask import current_app
             cfg = current_app.config
             return max(cfg['SPORA_MAX_IMAGE_BYTES'], cfg['SPORA_MAX_VIDEO_BYTES']) + 256 * 1024
+        if self.method == 'POST' and self.path.startswith('/api/plots/') and self.path.endswith('/photo'):
+            from flask import current_app
+            return current_app.config['PARCEL_PHOTO_MAX_BYTES'] + 256 * 1024
         from flask import current_app
         return current_app.config.get('MAX_CONTENT_LENGTH')
 

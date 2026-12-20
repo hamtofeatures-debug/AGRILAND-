@@ -718,6 +718,7 @@
             <h3 id="passport-title">Land Passport</h3>
             <dl class="pp-rows">
                 <div><dt>Farm</dt><dd class="text-break" id="pp-farm">—</dd></div>
+                <div><dt>Report no.</dt><dd id="pp-report-number">—</dd></div>
                 <div><dt>Parcel Size</dt><dd id="pp-size">—</dd></div>
                 <div><dt>Location</dt><dd id="pp-location">—</dd></div>
                 <div><dt>Soil pH</dt><dd id="pp-ph">Not available</dd></div>
@@ -740,6 +741,22 @@
             <button type="button" id="btn-share-passport" class="btn btn-outline-success flex-fill" aria-label="Share the AGRILAND app"><i class="fa-solid fa-share-nodes me-1" aria-hidden="true"></i> Share</button>
         </div>
         <div class="small text-center mt-2" id="pp-share-status" role="status" aria-live="polite"></div>
+
+        <div class="no-print mt-3">
+            <div class="section-head"><h5>Parcel photo</h5><span class="text-muted small">Included in the PDF</span></div>
+            <div class="card card-custom p-3 mb-3">
+                <div id="pp-photo-preview" class="mb-2" style="display:none;">
+                    <img id="pp-photo-image" class="img-fluid rounded" alt="Uploaded parcel photo" style="max-height:240px;object-fit:cover;">
+                </div>
+                <p id="pp-photo-empty" class="small text-muted">Add a JPEG, PNG or WebP photo of this parcel. It stays private to your account.</p>
+                <label for="pp-photo-input" class="form-label small fw-bold">Upload parcel photo</label>
+                <input type="file" id="pp-photo-input" class="form-control" accept="image/jpeg,image/png,image/webp">
+                <div class="d-flex gap-2 flex-wrap mt-2">
+                    <button type="button" class="btn btn-sm btn-outline-danger" id="btn-remove-photo" disabled>Remove photo</button>
+                </div>
+                <div class="small mt-2" id="pp-photo-status" role="status" aria-live="polite"></div>
+            </div>
+        </div>
 
         <div class="no-print mt-3">
             <div class="section-head"><h5>Assessment history</h5></div>

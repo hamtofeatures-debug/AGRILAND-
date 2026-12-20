@@ -27,3 +27,16 @@ class Plot(db.Model):
 
     soil_readings = db.relationship('SoilReading', backref='plot', lazy=True, cascade='all, delete-orphan')
     assessments = db.relationship('Assessment', backref='plot', lazy=True, cascade='all, delete-orphan')
+    photo = db.relationship('ParcelPhoto', backref='plot', uselist=False, cascade='all, delete-orphan')
+
+
+class ParcelPhoto(db.Model):
+    """One private parcel photo, stored on disk rather than in the database."""
+    __tablename__ = 'parcel_photos'
+
+    id = db.Column(db.Integer, primary_key=True)
+    plot_id = db.Column(db.Integer, db.ForeignKey('plots.id'), nullable=False, unique=True, index=True)
+    stored_name = db.Column(db.String(80), nullable=False, unique=True)
+    mime = db.Column(db.String(60), nullable=False)
+    size_bytes = db.Column(db.Integer, nullable=False)
+    created_at = db.Column(db.DateTime, default=utcnow, nullable=False)

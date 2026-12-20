@@ -1,4 +1,4 @@
-from app.models.land import Plot
+from app.models.land import ParcelPhoto, Plot
 from app.models.soil import SoilReading
 from app.models.assessment import Assessment
 from app.models.user import User
@@ -9,7 +9,7 @@ from app.models.calibration import SoilScanCalibration, SoilScanCalibrationPoint
 
 __all__ = [
     'SoilScanCalibration', 'SoilScanCalibrationPoint',
-    'Plot', 'SoilReading', 'Assessment',
+    'Plot', 'ParcelPhoto', 'SoilReading', 'Assessment',
     'User', 'ChatSession', 'ChatMessage', 'SporaAttachment',
     'SamplingPoint', 'ClimateData', 'AuditEvent', 'Device',
     'EnterprisePlan',

@@ -58,6 +58,7 @@ def app(tmp_path):
         GOOGLE_CLIENT_ID = 'test-client.apps.googleusercontent.com'
         ADMIN_EMAILS = frozenset({'admin@test.local'})
         SPORA_UPLOAD_DIR = str(tmp_path / 'spora_uploads')
+        PARCEL_PHOTO_UPLOAD_DIR = str(tmp_path / 'parcel_photos')
         GEMINI_API_KEY = ''          # tests never call a real AI provider
         GROQ_API_KEY = ''
         GROQ_MODEL = ''
