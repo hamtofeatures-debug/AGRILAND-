@@ -106,9 +106,15 @@ def test_passport_pdf(app, alice):
     })
     assert created.status_code == 200
     pid = created.get_json()['plot_id']
-    alice.post(f'/api/plots/{pid}/soil', {**GOOD_SOIL, 'ph': 4.0})
+    alice.post(f'/api/plots/{pid}/soil', {**GOOD_SOIL, 'ph': 4.0, 'moisture': 14})
     alice.post(f'/api/plots/{pid}/assess', {'crop': 'Maize', 'currency': 'UGX'})
     alice.post(f'/api/plots/{pid}/assess', {'crop': 'Rice', 'currency': 'UGX'})
+    alice.post(f'/api/plots/{pid}/enterprise', {
+        'enterprise_type': 'Crop Production', 'enterprise_name': 'Commercial Maize Enterprise',
+        'production_system': 'Smallholder Rainfed', 'feasibility_score': 40,
+        'input_requirements': 'Secret inputs', 'labour_requirements': 'Secret labour',
+        'infrastructure_requirements': 'Secret infrastructure', 'notes': 'Secret notes',
+    })
     passport = alice.get(f'/api/plots/{pid}/passport').get_json()
     assert passport['app_url'] == 'https://agriland.example/'
     assert {row['crop'] for row in passport['assessments']} == {'Maize', 'Rice'}
@@ -117,7 +123,12 @@ def test_passport_pdf(app, alice):
     assert b'AGRILAND' in r.data and b'LAND PASSPORT' in r.data
     assert b'Maize' in r.data and b'Rice' in r.data
     assert b'Soil reaction' in r.data and b'Limiting pH' in r.data
+    assert b'Projected ROI comparison' in r.data and b'Key notes for review' in r.data
+    assert b'Marginal' in r.data and b'10-14' in r.data and b'Low feasibility' in r.data
+    assert b'Smart Farming for a Prosperous Uganda' in r.data
     assert b'Secret Owner' not in r.data and b'Secret Country' not in r.data
+    assert b'Secret inputs' not in r.data and b'Secret labour' not in r.data
+    assert b'Secret infrastructure' not in r.data and b'Secret notes' not in r.data
     assert b'https://agriland.example/' in r.data
     assert b'/passport.pdf' not in r.data
 
@@ -136,6 +147,16 @@ def test_crop_comparison_uses_distinct_suitability_colors():
     backgrounds = [command for command in table._bkgrndcmds if command[0] == 'BACKGROUND']
     assert backgrounds[1][3] == GREEN_100
     assert backgrounds[2][3] == RED_BG
+
+
+def test_qr_stamp_has_matrix_and_passport_text():
+    from unittest.mock import Mock
+    from app.services.report_service import draw_qr_stamp
+
+    canvas = Mock()
+    draw_qr_stamp(canvas, 0, 0, size=54)
+    assert canvas.rect.call_count >= 10
+    assert canvas.drawCentredString.call_count == 2
 
 
 def test_limiting_factor_falls_back_to_stored_qualities():

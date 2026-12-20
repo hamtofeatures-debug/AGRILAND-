@@ -1,5 +1,6 @@
 """Branded Land Investment Passport PDF."""
 import json
+import math
 from io import BytesIO
 from xml.sax.saxutils import escape, quoteattr
 
@@ -45,10 +46,14 @@ SMALL = _style('PassportSmall', fontSize=8, leading=10, textColor=MUTED)
 VALUE = _style('PassportValue', fontName='Helvetica-Bold', fontSize=9, leading=11)
 SECTION = _style('PassportSection', fontName='Helvetica-Bold', fontSize=11, leading=14,
                  textColor=GREEN_950, spaceAfter=3)
+SECTION_SMALL = _style('PassportSectionSmall', fontName='Helvetica-Bold', fontSize=9, leading=11,
+                       textColor=GREEN_950, spaceAfter=2)
 BADGE = _style('PassportBadge', fontSize=8, leading=10, textColor=GREEN_800, alignment=TA_RIGHT)
 PARCEL = _style('PassportParcel', fontName='Helvetica-Bold', fontSize=20, leading=22)
 SOIL_LABEL = _style('PassportSoilLabel', fontSize=8, leading=10, textColor=MUTED)
 SOIL_VALUE = _style('PassportSoilValue', fontName='Courier-Bold', fontSize=12, leading=14)
+SOIL_NOTE = _style('PassportSoilNote', fontSize=7, leading=8, textColor=GREEN_800)
+SOIL_NOTE_FLAG = _style('PassportSoilNoteFlag', fontSize=7, leading=8, textColor=AMBER)
 ENTERPRISE_NAME = _style('PassportEnterpriseName', fontName='Helvetica-Bold', fontSize=11, leading=13,
                          textColor=GREEN_950)
 MONTH_ON = _style('PassportMonthOn', fontSize=8, leading=9, alignment=TA_CENTER, textColor=colors.white)
@@ -65,6 +70,14 @@ NOT_SUITABLE = _style('PassportNotSuitable', fontName='Helvetica-Bold', fontSize
                       alignment=TA_CENTER, textColor=RED)
 QR_CAPTION = _style('PassportQRCaption', fontSize=8, leading=10, alignment=TA_CENTER, textColor=INK)
 QR_LINK = _style('PassportQRLink', fontSize=8, leading=10, alignment=TA_CENTER, textColor=GREEN_800)
+
+
+def _numeric(value):
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if math.isfinite(number) else None
 
 
 def _text(value):
@@ -157,25 +170,121 @@ def draw_agriland_logo(canvas, x, y, width, height, on_dark=False):
     canvas.restoreState()
 
 
-def draw_brand_stamp(canvas, x, y, width=126, height=42, on_dark=False):
-    stamp_color = colors.white if on_dark else GREEN_800
+def draw_qr_stamp(canvas, x, y, size=56):
     canvas.saveState()
-    canvas.translate(x + width / 2, y + height / 2)
+    canvas.translate(x + size / 2, y + size / 2)
     canvas.rotate(-3)
-    canvas.translate(-width / 2, -height / 2)
-    canvas.setStrokeColor(stamp_color)
-    canvas.setLineWidth(1.4)
-    canvas.roundRect(0, 0, width, height, 4, stroke=1, fill=0)
-    canvas.setFillColor(stamp_color)
-    canvas.setFont('Helvetica-Bold', 10)
-    canvas.drawCentredString(width / 2, height * 0.58, 'AGRILAND')
-    canvas.setFont('Helvetica', 6.5)
-    canvas.drawCentredString(width / 2, height * 0.25, 'LAND PASSPORT')
+    canvas.translate(-size / 2, -size / 2)
+    canvas.setStrokeColor(colors.white)
+    canvas.setFillColor(colors.white)
+    canvas.setLineWidth(1.1)
+
+    def finder(fx, fy):
+        canvas.rect(fx, fy, size * 0.18, size * 0.18, stroke=1, fill=0)
+        canvas.rect(fx + size * 0.05, fy + size * 0.05, size * 0.08, size * 0.08, stroke=0, fill=1)
+
+    finder(size * 0.05, size * 0.05)
+    finder(size * 0.77, size * 0.05)
+    finder(size * 0.05, size * 0.77)
+    modules = [
+        (0.30, 0.08, 0.06, 0.04), (0.40, 0.08, 0.04, 0.04),
+        (0.55, 0.08, 0.08, 0.04), (0.68, 0.08, 0.04, 0.04),
+        (0.28, 0.18, 0.04, 0.05), (0.36, 0.18, 0.08, 0.04),
+        (0.62, 0.18, 0.04, 0.05), (0.72, 0.18, 0.06, 0.04),
+        (0.28, 0.72, 0.05, 0.04), (0.40, 0.72, 0.08, 0.04),
+        (0.58, 0.72, 0.04, 0.04), (0.68, 0.72, 0.06, 0.04),
+        (0.30, 0.84, 0.04, 0.04), (0.48, 0.84, 0.06, 0.04),
+        (0.62, 0.84, 0.04, 0.04), (0.28, 0.28, 0.04, 0.04),
+        (0.70, 0.28, 0.04, 0.04), (0.28, 0.62, 0.04, 0.04),
+        (0.70, 0.62, 0.04, 0.04),
+    ]
+    for rx, ry, rw, rh in modules:
+        canvas.rect(rx * size, ry * size, rw * size, rh * size, stroke=0, fill=1)
+    canvas.setFont('Helvetica-Bold', max(5, size * 0.115))
+    canvas.drawCentredString(size / 2, size * 0.53, 'AGRILAND')
+    canvas.setFont('Helvetica', max(3.5, size * 0.075))
+    canvas.drawCentredString(size / 2, size * 0.42, 'LAND PASSPORT')
+    canvas.setLineWidth(0.6)
+    canvas.line(size * 0.25, size * 0.36, size * 0.75, size * 0.36)
+    canvas.line(size * 0.25, size * 0.32, size * 0.75, size * 0.32)
     canvas.restoreState()
 
 
+class RoiChartFlowable(Flowable):
+    def __init__(self, assessments, width=CONTENT_WIDTH):
+        super().__init__()
+        self.rows = []
+        for row in assessments:
+            value = _numeric(getattr(row, 'roi_percent', None))
+            if value is None:
+                continue
+            self.rows.append((str(getattr(row, 'crop', '—')), value))
+        self.width = width
+        self.height = 30 + len(self.rows) * 18 if self.rows else 30
+
+    def draw(self):
+        canvas = self.canv
+        canvas.setFillColor(GREEN_50)
+        canvas.roundRect(0, 0, self.width, self.height, 6, fill=1, stroke=0)
+        canvas.setFillColor(INK)
+        canvas.setFont('Helvetica-Bold', 8)
+        canvas.drawString(8, self.height - 12, 'Projected ROI comparison')
+        if not self.rows:
+            canvas.setFont('Helvetica', 7)
+            canvas.drawString(8, 10, 'ROI not available')
+            return
+        label_width = 95
+        chart_left = label_width
+        chart_right = self.width - 45
+        zero = (chart_left + chart_right) / 2
+        max_value = max(10, max(abs(value) for _, value in self.rows) * 1.1)
+        scale = (chart_right - chart_left) / (2 * max_value)
+        canvas.setStrokeColor(HAIR)
+        canvas.setLineWidth(0.5)
+        for tick in (-max_value, max_value):
+            x = zero + tick * scale
+            canvas.line(x, 18, x, self.height - 20)
+        canvas.setStrokeColor(INK)
+        canvas.line(zero, 18, zero, self.height - 20)
+        for index, (crop, value) in enumerate(self.rows):
+            y = self.height - 30 - index * 18
+            canvas.setFillColor(INK)
+            canvas.setFont('Helvetica', 7)
+            canvas.drawRightString(label_width - 5, y + 2, crop)
+            if value >= 0:
+                canvas.setFillColor(GREEN_700)
+                canvas.rect(zero, y, max(1, value * scale), 9, fill=1, stroke=0)
+                canvas.setFillColor(GREEN_800)
+            else:
+                canvas.setFillColor(RED)
+                canvas.rect(zero + value * scale, y, max(1, -value * scale), 9, fill=1, stroke=0)
+                canvas.setFillColor(RED)
+            canvas.setFont('Helvetica', 7)
+            canvas.drawRightString(self.width - 5, y + 2, f'{value:+.1f}%')
+        canvas.setFillColor(MUTED)
+        canvas.setFont('Helvetica', 6)
+        canvas.drawCentredString(zero, 6, '0%')
+
+
+class FeasibilityBarFlowable(Flowable):
+    def __init__(self, score, width=180):
+        super().__init__()
+        self.score = score
+        self.width = width
+        self.height = 8
+
+    def draw(self):
+        canvas = self.canv
+        canvas.setFillColor(colors.HexColor('#EFE7D8'))
+        canvas.roundRect(0, 0, self.width, self.height, 4, fill=1, stroke=0)
+        if self.score is not None:
+            share = max(0, min(100, self.score)) / 100
+            canvas.setFillColor(AMBER if self.score < 50 else GREEN_700)
+            canvas.rect(0, 0, max(1, self.width * share), self.height, fill=1, stroke=0)
+
+
 class QRFlowable(Flowable):
-    def __init__(self, value, size=64):
+    def __init__(self, value, size=72):
         super().__init__()
         self.value = value
         self.width = size
@@ -184,7 +293,7 @@ class QRFlowable(Flowable):
     def draw(self):
         drawing = Drawing(self.width, self.height)
         drawing.add(qr.QrCodeWidget(self.value, barWidth=self.width, barHeight=self.height,
-                                    barLevel='M', barBorder=2))
+                                    barLevel='H', barBorder=2))
         renderPDF.draw(drawing, self.canv, 0, 0)
 
 
@@ -261,7 +370,65 @@ def _limiting_factor(row):
     return f'{label}: {note}' if note else label
 
 
-def _crop_comparison(assessments):
+def _soil_note(key, value):
+    number = _numeric(value)
+    if number is None:
+        return 'Not recorded', True
+    if key == 'ph':
+        if 5.5 <= number <= 7.0:
+            return 'Optimal (5.5-7.0)', False
+        if 5.0 <= number < 5.5 or 7.0 < number <= 7.5:
+            return 'Moderate', False
+        return 'Limiting', True
+    if key == 'moisture':
+        if number >= 20:
+            return 'Good (>=20%)', False
+        if number >= 15:
+            return 'Moderate (15-19%)', False
+        if number >= 10:
+            return 'Marginal (10-14%)', True
+        return 'Low (<10%)', True
+    thresholds = {
+        'nitrogen': (25, 15, 'Good (>=25)', 'Moderate (15-24)', 'Low (<15)'),
+        'phosphorus': (20, 12, 'High (>=20)', 'Moderate (12-19)', 'Low (<12)'),
+        'potassium': (100, 70, 'Good (>=100)', 'Moderate (70-99)', 'Low (<70)'),
+    }
+    high, moderate, high_label, moderate_label, low_label = thresholds[key]
+    if number >= high:
+        return high_label, False
+    if number >= moderate:
+        return moderate_label, False
+    return low_label, True
+
+
+def _review_notes(soil, assessment):
+    notes = []
+    if not soil:
+        notes.append('No soil reading yet; collect one before investing.')
+    else:
+        if getattr(soil, 'quality_status', None) != 'Validated':
+            notes.append('Provisional reading: verify with calibrated SoilScan readings.')
+        if not getattr(soil, 'drainage', None):
+            notes.append('Drainage is not recorded.')
+        moisture = _numeric(getattr(soil, 'moisture', None))
+        if moisture is not None and moisture < 15:
+            notes.append(f'Soil moisture is {_number(moisture, 1)}% (marginal or low).')
+    if assessment:
+        factor = _limiting_factor(assessment)
+        if factor != 'No major limiting factor':
+            notes.append('Primary risk: ' + factor + '.')
+    return notes[:3] or ['Review the assessment and confirm field conditions before investing.']
+
+
+def _enterprise_action(enterprise, soil):
+    score = _numeric(getattr(enterprise, 'feasibility_score', None))
+    if score is not None and score < 50:
+        return 'Low feasibility: confirm soil moisture and drainage before committing capital.'
+    notes = _review_notes(soil, None)
+    return notes[0]
+
+
+def _latest_crop_assessments(assessments):
     latest = []
     seen = set()
     for row in assessments:
@@ -270,6 +437,11 @@ def _crop_comparison(assessments):
             continue
         seen.add(crop)
         latest.append(row)
+    return latest
+
+
+def _crop_comparison(assessments):
+    latest = _latest_crop_assessments(assessments)
     if not latest:
         return None
     data = [[_p('Crop', TABLE_HEAD), _p('Class', TABLE_HEAD), _p('Score', TABLE_HEAD),
@@ -348,16 +520,25 @@ def build_passport_pdf(plot, soil, assessment, enterprise=None, climate=None, ap
 
     story.extend(_section('Soil', f'{quality_text} · {mode}'))
     soil_cells = []
+    soil_flags = []
     for label, key, unit in [
         ('pH', 'ph', ''), ('Nitrogen (N)', 'nitrogen', ''), ('Phosphorus (P)', 'phosphorus', ''),
         ('Potassium (K)', 'potassium', ''), ('Moisture', 'moisture', '%'),
     ]:
-        value = _text(getattr(soil, key, None)) if soil else '—'
+        raw_value = getattr(soil, key, None) if soil else None
+        value = _text(raw_value)
         if unit and value != '—':
             value = f'{value}{unit}'
-        soil_cells.append([_p(label, SOIL_LABEL), _p(value, SOIL_VALUE)])
+        note, flag = _soil_note(key, raw_value)
+        if not soil:
+            note, flag = 'Not recorded', False
+        soil_flags.append(flag)
+        soil_cells.append([
+            _p(label, SOIL_LABEL), _p(value, SOIL_VALUE),
+            _p(note, SOIL_NOTE_FLAG if flag else SOIL_NOTE),
+        ])
     soil_table = Table([soil_cells], colWidths=[CONTENT_WIDTH / 5] * 5)
-    soil_table.setStyle(TableStyle([
+    soil_style = [
         ('VALIGN', (0, 0), (-1, -1), 'TOP'),
         ('BACKGROUND', (0, 0), (-1, -1), GREEN_50),
         ('GRID', (0, 0), (-1, -1), 0.5, HAIR),
@@ -365,12 +546,16 @@ def build_passport_pdf(plot, soil, assessment, enterprise=None, climate=None, ap
         ('RIGHTPADDING', (0, 0), (-1, -1), 6),
         ('TOPPADDING', (0, 0), (-1, -1), 6),
         ('BOTTOMPADDING', (0, 0), (-1, -1), 6),
-    ]))
+    ]
+    for index, flag in enumerate(soil_flags):
+        if flag:
+            soil_style.append(('BACKGROUND', (index, 0), (index, 0), AMBER_BG))
+    soil_table.setStyle(TableStyle(soil_style))
     story.append(soil_table)
     story.append(Spacer(1, 4))
     soil_meta = Table([[
-        _label('Texture', getattr(soil, 'texture', None) if soil else '—', SMALL),
-        _label('Drainage', getattr(soil, 'drainage', None) if soil else '—', SMALL),
+        _label('Texture', (getattr(soil, 'texture', None) or 'not recorded') if soil else '—', SMALL),
+        _label('Drainage', (getattr(soil, 'drainage', None) or 'not recorded') if soil else '—', SMALL),
         _label('Source', getattr(soil, 'source', None) if soil else '—', SMALL),
     ]], colWidths=[CONTENT_WIDTH / 3] * 3)
     soil_meta.setStyle(TableStyle([
@@ -383,9 +568,20 @@ def build_passport_pdf(plot, soil, assessment, enterprise=None, climate=None, ap
     story.append(soil_meta)
     story.append(Spacer(1, 6))
 
-    story.extend(_section('Crop comparison'))
-    comparison = _crop_comparison(crop_assessments)
+    comparison_rows = _latest_crop_assessments(crop_assessments)
+    classes = {getattr(row, 'suitability_class', None) for row in comparison_rows
+               if getattr(row, 'suitability_class', None)}
+    comparison_badge = ''
+    if comparison_rows and len(classes) == 1:
+        comparison_badge = f'{len(comparison_rows)} assessed · Class {next(iter(classes))}'
+    elif comparison_rows:
+        comparison_badge = f'{len(comparison_rows)} crops assessed'
+    story.extend(_section('Crop comparison', comparison_badge))
+    comparison = _crop_comparison(comparison_rows)
     story.append(comparison or _p('No crop assessments yet.', BODY))
+    roi_chart = RoiChartFlowable(comparison_rows)
+    if roi_chart.rows:
+        story.extend([Spacer(1, 4), roi_chart])
     story.append(Spacer(1, 6))
 
     story.extend(_section('Climate & enterprise'))
@@ -396,21 +592,28 @@ def build_passport_pdf(plot, soil, assessment, enterprise=None, climate=None, ap
         getattr(climate, 'avg_temp_c', None) is not None)
     if has_climate:
         climate_content = [
+            _p('Climate', SECTION_SMALL),
             _label('Rainfall', _measure(getattr(climate, 'avg_annual_rainfall_mm', None), 'mm/yr', 0)),
             _label('Temperature', _measure(getattr(climate, 'avg_temp_c', None), '°C', 1)),
             _label('Dry spell', _measure(getattr(climate, 'dry_season_months', None), 'months', 0)),
         ]
     else:
-        climate_content = [_p('Not available', BODY)]
+        climate_content = [_p('Climate', SECTION_SMALL), _p('Not available', BODY)]
     if enterprise:
+        feasibility = _numeric(getattr(enterprise, 'feasibility_score', None))
         enterprise_content = [
+            _p('Enterprise', SECTION_SMALL),
             _p(getattr(enterprise, 'enterprise_name', None), ENTERPRISE_NAME),
             _p(f'{getattr(enterprise, "enterprise_type", None) or "—"} · '
                f'{getattr(enterprise, "production_system", None) or "—"}', SMALL),
-            _label('Feasibility', _number(getattr(enterprise, 'feasibility_score', None), 0), SMALL),
+            _label('Feasibility', _measure(feasibility, '/ 100', 0), SMALL),
+            Spacer(1, 3),
+            FeasibilityBarFlowable(feasibility, width=enterprise_width - 16),
+            Spacer(1, 3),
+            _p('Action: ' + _enterprise_action(enterprise, soil), SMALL),
         ]
     else:
-        enterprise_content = [_p('Not planned', VALUE)]
+        enterprise_content = [_p('Enterprise', SECTION_SMALL), _p('Not planned', VALUE)]
     climate_enterprise = Table([[climate_content, enterprise_content]], colWidths=[climate_width, enterprise_width])
     climate_enterprise.setStyle(TableStyle([
         ('VALIGN', (0, 0), (-1, -1), 'TOP'),
@@ -436,12 +639,15 @@ def build_passport_pdf(plot, soil, assessment, enterprise=None, climate=None, ap
             story.append(_p('Regional average, not parcel measurements.', SMALL))
     story.append(Spacer(1, 8))
 
-    bottom_left = [_p(DISCLAIMER, SMALL)]
+    notes = _review_notes(soil, assessment)
+    bottom_left = [_p('Key notes for review', VALUE)]
+    bottom_left.extend(_p('• ' + note, SMALL) for note in notes)
+    bottom_left.extend([Spacer(1, 3), _p(DISCLAIMER, SMALL)])
     bottom_right = [
-        QRFlowable(app_url), Spacer(1, 3), _p('Scan to open AGRILAND', QR_CAPTION),
+        QRFlowable(app_url), Spacer(1, 3), _p('Scan to open the AGRILAND app', QR_CAPTION),
         Paragraph(f'<link href={quoteattr(app_url)}>{escape(app_url)}</link>', QR_LINK),
     ]
-    bottom = Table([[bottom_left, bottom_right]], colWidths=[CONTENT_WIDTH - 160, 160])
+    bottom = Table([[bottom_left, bottom_right]], colWidths=[CONTENT_WIDTH - 176, 176])
     bottom.setStyle(TableStyle([
         ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
         ('LINEABOVE', (0, 0), (-1, -1), 0.8, HAIR),
@@ -449,6 +655,12 @@ def build_passport_pdf(plot, soil, assessment, enterprise=None, climate=None, ap
         ('RIGHTPADDING', (0, 0), (-1, -1), 0),
         ('TOPPADDING', (0, 0), (-1, -1), 8),
         ('BOTTOMPADDING', (0, 0), (-1, -1), 0),
+        ('BACKGROUND', (1, 0), (1, 0), GREEN_50),
+        ('BOX', (1, 0), (1, 0), 0.6, HAIR),
+        ('LEFTPADDING', (1, 0), (1, 0), 8),
+        ('RIGHTPADDING', (1, 0), (1, 0), 8),
+        ('TOPPADDING', (1, 0), (1, 0), 8),
+        ('BOTTOMPADDING', (1, 0), (1, 0), 8),
     ]))
     story.append(bottom)
 
@@ -476,7 +688,7 @@ def build_passport_pdf(plot, soil, assessment, enterprise=None, climate=None, ap
         canvas.drawString(72, PAGE_HEIGHT - 28, 'AGRILAND')
         canvas.setFont('Helvetica', 9)
         canvas.drawString(72, PAGE_HEIGHT - 44, 'Land Passport')
-        draw_brand_stamp(canvas, PAGE_WIDTH - 162, PAGE_HEIGHT - 56, on_dark=True)
+        draw_qr_stamp(canvas, PAGE_WIDTH - 92, PAGE_HEIGHT - 60, size=54)
         canvas.setFillColor(GOLD)
         canvas.rect(0, PAGE_HEIGHT - 68, PAGE_WIDTH, 4, fill=1, stroke=0)
         canvas.setStrokeColor(HAIR)
@@ -484,6 +696,9 @@ def build_passport_pdf(plot, soil, assessment, enterprise=None, climate=None, ap
         canvas.setFillColor(MUTED)
         canvas.setFont('Helvetica', 8)
         canvas.drawString(36, 18, f'Generated {generated} UTC')
+        canvas.setFont('Helvetica-Oblique', 7)
+        canvas.drawCentredString(PAGE_WIDTH / 2, 18, 'Smart Farming for a Prosperous Uganda')
+        canvas.setFont('Helvetica', 8)
         canvas.drawRightString(PAGE_WIDTH - 36, 18, f'Page {doc.page}')
         canvas.restoreState()
 
