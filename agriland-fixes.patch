@@ -1,0 +1,141 @@
+diff --git a/app/routes/api.py b/app/routes/api.py
+index 8debd59..6847860 100644
+--- a/app/routes/api.py
++++ b/app/routes/api.py
+@@ -7,7 +7,7 @@ from flask_login import current_user
+ from app import db
+ from app.models import Assessment, Plot, SoilReading
+ from app.models.sampling import Device, SamplingPoint
+-from app.security import (CURRENCIES, admin_required, clean_text, client_ip, csrf_guard,
++from app.security import (CURRENCIES, admin_required, clean_text, csrf_guard,
+                           generate_device_key, get_owned_plot, get_owned_point, json_error, latest_usable_soil, limiter,
+                           missing_soil_inputs, owned_plot_ids, parse_float, plots_query_for_user,
+                           too_many, validate_crop, validate_currency, validate_geojson_polygon,
+diff --git a/app/routes/main.py b/app/routes/main.py
+index 97bb80c..74a11c3 100644
+--- a/app/routes/main.py
++++ b/app/routes/main.py
+@@ -1,7 +1,7 @@
+ import hashlib
+ import os
+ 
+-from flask import Blueprint, Response, current_app, jsonify, render_template, send_file
++from flask import Blueprint, Response, current_app, jsonify, redirect, render_template, send_file, url_for
+ from flask_login import current_user
+ 
+ main_bp = Blueprint('main', __name__)
+@@ -67,6 +67,11 @@ def service_worker():
+     return resp
+ 
+ 
++@main_bp.route('/favicon.ico')
++def favicon():
++    return redirect(url_for('static', filename='img/logo.svg'), code=302)
++
++
+ @main_bp.route('/healthz')
+ def healthz():
+     """Liveness probe for Docker / load balancers (no data, no auth)."""
+diff --git a/app/security.py b/app/security.py
+index 0c08e80..6c959b0 100644
+--- a/app/security.py
++++ b/app/security.py
+@@ -9,7 +9,7 @@ import secrets
+ import time
+ from functools import wraps
+ 
+-from flask import jsonify, request, session, current_app
++from flask import jsonify, request, session
+ from flask_login import current_user
+ 
+ # ----------------------------------------------------------------------------
+diff --git a/app/services/suitability_engine.py b/app/services/suitability_engine.py
+index 994b066..ae00466 100644
+--- a/app/services/suitability_engine.py
++++ b/app/services/suitability_engine.py
+@@ -286,7 +286,6 @@ PLAIN_LIMITING = {
+ 
+ 
+ def plain_limiting_message(limiting_key, suitability_class=None):
+-    cfg = load_thresholds()
+     key = (limiting_key or '').replace(' ', '_').lower()
+     msg = PLAIN_LIMITING.get(key) or PLAIN_LIMITING.get(limiting_key) or (
+         f'Main limitation: {limiting_key or "not identified"}.'
+diff --git a/app/static/sw.js b/app/static/sw.js
+index 51042e0..c071c77 100644
+--- a/app/static/sw.js
++++ b/app/static/sw.js
+@@ -17,17 +17,33 @@ const SHELL_URLS = [
+     '/static/manifest.json',
+     '/static/icons/icon-192.png',
+     '/static/icons/icon-512.png',
+-    '/static/css/app.css',
+-    '/static/js/map.js',
++    '/static/img/logo.svg',
++    '/static/img/spora-icon.svg',
++    '/static/img/spora-logo.svg',
++    '/static/css/agriland.css',
++    '/static/css/spora-overlay.css',
++    '/static/css/settings.css',
++    '/static/js/theme.js',
++    '/static/js/boot.js',
++    '/static/js/safe-dom.js',
+     '/static/js/offline.js',
+     '/static/js/auth-gate.js',
+-    '/static/js/extras.js',
+-    '/static/js/admin.js',
++    '/static/js/map.js',
++    '/static/js/spora.js',
+     '/static/js/nav.js',
++    '/static/js/admin.js',
++    '/static/js/extras.js',
++    '/static/js/flow.js',
++    '/static/js/settings.js',
++    '/static/js/devices.js',
++    '/static/js/soilscan_link.js',
++    '/static/js/soilscan.js',
++    '/static/js/calibration-admin.js',
+     '/static/vendor/bootstrap/bootstrap.min.css',
+     '/static/vendor/bootstrap/bootstrap.bundle.min.js',
+     '/static/vendor/leaflet/leaflet.css',
+     '/static/vendor/leaflet/leaflet.js',
++    '/static/vendor/qrcode/qrcode.js',
+     '/static/vendor/fontawesome/css/all.min.css',
+     '/static/vendor/fontawesome/webfonts/fa-solid-900.woff2',
+     '/static/vendor/fontawesome/webfonts/fa-regular-400.woff2',
+@@ -87,7 +103,7 @@ async function networkFirstPage(req) {
+ 
+ async function cacheFirst(req) {
+     const cache = await caches.open(SHELL_CACHE);
+-    const hit = await cache.match(req, { ignoreSearch: false });
++    const hit = await cache.match(req, { ignoreSearch: true });
+     if (hit) return hit;
+     try {
+         const res = await fetch(req);
+diff --git a/tests/test_frontend.py b/tests/test_frontend.py
+index a1b3fce..267966f 100644
+--- a/tests/test_frontend.py
++++ b/tests/test_frontend.py
+@@ -127,3 +127,22 @@ def test_spora_waiting_indicator_is_the_connecting_globe():
+     assert 'makeGlobe()' in js and 'Spora is thinking…' not in js          # no more text bubble
+     assert '@keyframes spora-form' in css and '@keyframes spora-join' in css       # dots line -> globe -> line, links join up
+     assert 'prefers-reduced-motion' in css                                 # calm version for people who ask for less motion
++
++
++def test_service_worker_precache_files_exist():
++    """Every URL the service worker precaches must exist (a typo here silently breaks offline start)."""
++    import os
++    import re
++    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
++    src = open(os.path.join(root, 'app', 'static', 'sw.js'), encoding='utf-8').read()
++    block = src[src.index('const SHELL_URLS'):src.index('];', src.index('const SHELL_URLS'))]
++    urls = re.findall(r"'(/[^']*)'", block)
++    assert len(urls) > 10
++    missing = [u for u in urls if u.startswith('/static/') and not os.path.isfile(os.path.join(root, 'app', u.lstrip('/')))]
++    assert not missing, missing
++
++
++def test_favicon_does_not_404(app):
++    client = app.test_client()
++    r = client.get('/favicon.ico')
++    assert r.status_code == 302 and r.headers['Location'].endswith('/static/img/logo.svg')
