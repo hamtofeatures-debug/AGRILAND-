@@ -711,31 +711,35 @@
         </div>
     </section>
 
-    <section id="view-passport" class="app-view" style="display:none;">
+    <section id="view-passport" class="app-view" style="display:none;" aria-labelledby="passport-title">
         <div class="passport" id="passport-card">
-            <div class="brandrow"><img src="{{ url_for('static', filename='img/logo.svg') }}" alt="" style="height:30px"><span>AGRILAND</span></div>
-            <h3>Land Passport</h3>
-            <div class="pp-rows">
-                <div><span>Farm</span><b class="text-break" id="pp-farm">—</b></div>
-                <div><span>Parcel Size</span><b id="pp-size">—</b></div>
-                <div><span>Location</span><b id="pp-location">—</b></div>
-                <div><span>Soil pH</span><b id="pp-ph">Not available</b></div>
-                <div><span>NPK (ppm)</span><b id="pp-npk">Not available</b></div>
-                <div><span>Moisture</span><b id="pp-moisture">Not available</b></div>
-                <div><span>Data source</span><b id="pp-source">Not available</b></div>
+            <div class="passport-watermark" aria-hidden="true">AGRILAND</div>
+            <div class="brandrow"><img src="{{ url_for('static', filename='img/logo.svg') }}" alt="AGRILAND logo" style="height:30px"><span>AGRILAND</span></div>
+            <h3 id="passport-title">Land Passport</h3>
+            <dl class="pp-rows">
+                <div><dt>Farm</dt><dd class="text-break" id="pp-farm">—</dd></div>
+                <div><dt>Parcel Size</dt><dd id="pp-size">—</dd></div>
+                <div><dt>Location</dt><dd id="pp-location">—</dd></div>
+                <div><dt>Soil pH</dt><dd id="pp-ph">Not available</dd></div>
+                <div><dt>NPK (ppm)</dt><dd id="pp-npk">Not available</dd></div>
+                <div><dt>Moisture</dt><dd id="pp-moisture">Not available</dd></div>
+                <div><dt>Data source</dt><dd id="pp-source">Not available</dd></div>
+            </dl>
+            <div class="stamp-verified pending" id="pp-stamp" aria-describedby="pp-stamp-note"><i class="fa-solid fa-minus" id="pp-stamp-ic" aria-hidden="true"></i> <span id="pp-stamp-text">NO DATA YET</span></div>
+            <div class="small text-muted" id="pp-stamp-note" role="status" aria-live="polite">No soil data is available for this parcel yet.</div>
+            <div class="mt-2">
+                <div class="qr-box"><div id="pp-qr" aria-describedby="pp-qr-caption"></div></div>
+                <p class="small mt-1" id="pp-qr-caption">Scan to open the AGRILAND app (sign-in required).</p>
+                <p class="small mt-1"><a id="pp-app-link" href="/" target="_blank" rel="noopener noreferrer">Open the AGRILAND app</a></p>
             </div>
-            <div class="stamp-verified pending" id="pp-stamp"><i class="fa-solid fa-minus" id="pp-stamp-ic"></i> <span id="pp-stamp-text">NO DATA YET</span></div>
-            <div class="small text-muted" id="pp-stamp-note">No soil data is available for this parcel yet.</div>
-            <div class="mt-2"><div class="qr-box"><div id="pp-qr"></div></div></div>
-            <div class="small text-muted mt-1">Scan to open the PDF passport (sign-in required)</div>
             <div class="pp-foot"><strong>Smart Farming</strong><br>for a Prosperous Uganda</div>
         </div>
 
         <div class="d-flex gap-2 flex-wrap justify-content-center mt-3 no-print" style="max-width:460px;margin:0 auto">
-            <a id="btn-passport-pdf" class="btn btn-custom-green flex-fill" href="#"><i class="fa-solid fa-file-pdf me-1"></i> Download PDF</a>
-            <button type="button" id="btn-share-passport" class="btn btn-outline-success flex-fill"><i class="fa-solid fa-share-nodes me-1"></i> Share</button>
+            <a id="btn-passport-pdf" class="btn btn-custom-green flex-fill" href="#" aria-label="Download AGRILAND land passport PDF"><i class="fa-solid fa-file-pdf me-1" aria-hidden="true"></i> Download PDF</a>
+            <button type="button" id="btn-share-passport" class="btn btn-outline-success flex-fill" aria-label="Share the AGRILAND app"><i class="fa-solid fa-share-nodes me-1" aria-hidden="true"></i> Share</button>
         </div>
-        <div class="small text-center mt-2" id="pp-share-status" role="status"></div>
+        <div class="small text-center mt-2" id="pp-share-status" role="status" aria-live="polite"></div>
 
         <div class="no-print mt-3">
             <div class="section-head"><h5>Assessment history</h5></div>

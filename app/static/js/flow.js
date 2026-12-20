@@ -769,12 +769,17 @@
             qr.addData(text);
             qr.make();
             var img = document.createElement('img');
-            img.alt = 'QR code for the PDF passport';
+            img.alt = 'QR code to open the AGRILAND app';
             img.width = 120; img.height = 120;
             img.src = qr.createDataURL(4, 0);
             holder.appendChild(img);
+            var link = el('pp-app-link');
+            if (link) {
+                link.href = text;
+                link.textContent = text;
+            }
         } catch (e) {
-            holder.textContent = 'QR unavailable';
+            holder.textContent = 'QR unavailable. Open the AGRILAND app using the link below.';
         }
     }
 
@@ -802,7 +807,8 @@
 
         var pdf = '/api/plots/' + id + '/passport.pdf';
         el('btn-passport-pdf').href = pdf;
-        drawQr(window.location.origin + pdf);
+        var appUrl = d.app_url || window.location.origin + '/';
+        drawQr(appUrl);
         setText('pp-code', 'Parcel code P-' + String(plot.id).padStart(4, '0') + ' · ID ' + (d.passport_id || plot.id));
 
         var history = await loadAssessments();
@@ -836,10 +842,10 @@
     }
 
     async function sharePassport() {
-        var id = currentId();
-        if (!id || !plot) return;
-        var url = window.location.origin + '/api/plots/' + id + '/passport.pdf';
-        var data = { title: 'Land Passport: ' + plot.name, text: 'AGRILAND Land Passport for ' + plot.name, url: url };
+        if (!currentId() || !plot) return;
+        var link = el('pp-app-link');
+        var url = link && link.href ? link.href : window.location.origin + '/';
+        var data = { title: 'AGRILAND', text: 'Open AGRILAND to view your land passport', url: url };
         if (navigator.share) {
             try { await navigator.share(data); } catch (e) {}
         } else if (navigator.clipboard) {

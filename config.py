@@ -60,6 +60,7 @@ class Config:
     APP_NAME = 'AGRILAND'
     APP_VERSION = os.environ.get('APP_VERSION', '1.0.0')
     APP_TAGLINE = 'Agricultural Land Mapping & Investment Decision Support'
+    APP_BASE_URL = os.environ.get('APP_BASE_URL', '').strip()
 
     # Sign-in is Google-only. A Google account whose verified email is listed here becomes an admin
     # when it signs in (ADMIN_EMAIL, and/or a comma-separated ADMIN_EMAILS).

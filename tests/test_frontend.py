@@ -146,3 +146,15 @@ def test_favicon_does_not_404(app):
     client = app.test_client()
     r = client.get('/favicon.ico')
     assert r.status_code == 302 and r.headers['Location'].endswith('/static/img/logo.svg')
+
+
+def test_passport_qr_is_accessible_and_targets_the_app(app):
+    html = page(app)
+    assert 'aria-labelledby="passport-title"' in html
+    assert '<dl class="pp-rows">' in html
+    assert 'id="pp-app-link"' in html
+    assert 'aria-live="polite"' in html
+    flow_js = open(os.path.join(ROOT, 'app', 'static', 'js', 'flow.js'), encoding='utf-8').read()
+    assert "img.alt = 'QR code to open the AGRILAND app'" in flow_js
+    assert 'drawQr(appUrl)' in flow_js
+    assert 'var url = link && link.href ? link.href' in flow_js
