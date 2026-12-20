@@ -340,6 +340,14 @@ def assess(plot_id):
                     'suitability': suit, 'finance': finance})
 
 
+def _recent_assessments(plot_id, limit=20):
+    query = Assessment.query.filter_by(plot_id=plot_id).order_by(
+        Assessment.created_at.desc(), Assessment.id.desc())
+    if limit is not None:
+        query = query.limit(limit)
+    return query.all()
+
+
 @api_bp.route('/plots/<int:plot_id>/assessments', methods=['GET'])
 def list_assessments(plot_id):
     """Assessment history of one parcel, newest first, with the suitability factors and the cost
@@ -347,8 +355,7 @@ def list_assessments(plot_id):
     plot, err = get_owned_plot(plot_id)
     if err:
         return err
-    rows = (Assessment.query.filter_by(plot_id=plot.id)
-            .order_by(Assessment.created_at.desc(), Assessment.id.desc()).limit(20).all())
+    rows = _recent_assessments(plot.id)
     out = []
     for a in rows:
         try:
@@ -413,11 +420,13 @@ def passport(plot_id):
     if err:
         return err
     soil = latest_usable_soil(plot_id)
-    assessment = (Assessment.query.filter_by(plot_id=plot_id)
-                  .order_by(Assessment.created_at.desc()).first())
+    assessments = _recent_assessments(plot_id, limit=None)
+    assessment = assessments[0] if assessments else None
     return jsonify({
         'passport_id': f'ALP-{plot.id:05d}',
         'app_url': _public_app_url(),
+        'assessments': [{'id': a.id, 'crop': a.crop, 'suitability_class': a.suitability_class,
+                         'score': a.score, 'created_at': _iso(a.created_at)} for a in assessments],
         'system': 'AGRILAND – Land Investment Decision Support',
         'generated_at': utcnow().isoformat() + 'Z',
         'disclaimer': 'Decision-support summary with indicative figures. Not a legal title or loan appraisal.',
@@ -447,12 +456,12 @@ def passport_pdf(plot_id):
     if err:
         return err
     soil = latest_usable_soil(plot_id)
-    assessment = (Assessment.query.filter_by(plot_id=plot_id)
-                  .order_by(Assessment.created_at.desc()).first())
+    assessments = _recent_assessments(plot_id, limit=None)
+    assessment = assessments[0] if assessments else None
     enterprise = (EnterprisePlan.query.filter_by(plot_id=plot_id)
                   .order_by(EnterprisePlan.created_at.desc()).first())
     buf = build_passport_pdf(plot, soil, assessment, enterprise, climatesvc.get_row(plot.id),
-                             app_url=_public_app_url())
+                             app_url=_public_app_url(), assessments=assessments)
     return send_file(buf, mimetype='application/pdf', as_attachment=True,
                      download_name=f'AGRILAND_Passport_{plot_id}.pdf')
 
@@ -1168,7 +1177,7 @@ def spora_chat():
         if notes:
             reply += '\n\n' + ' '.join(notes)
         result = {'reply': reply, 'actions': base.get('actions') or [],
-                  'source': 'Spora AI · ' + ('Gemini' if provider == 'gemini' else 'Groq'),
+                  'source': 'Spora AI · ' + {'gemini': 'Gemini', 'groq': 'Groq', 'mistral': 'Mistral AI'}.get(provider, provider),
                   'suggestions': (['What is my next step?', 'What limits my farm?', 'How do I improve my soil?']
                                   if context.get('plot') else ['How do I start?', 'What is S1 S2 S3?', 'How do I improve my land?'])}
     else:

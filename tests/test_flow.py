@@ -100,16 +100,41 @@ def test_enterprise_requires_assessment(alice):
 
 def test_passport_pdf(app, alice):
     app.config['APP_BASE_URL'] = 'https://agriland.example/'
-    pid = make_plot(alice, 'A very long parcel name ' * 6)
+    created = alice.post('/api/plots', {
+        'name': 'A very long parcel name ' * 6, 'owner_name': 'Secret Owner',
+        'country': 'Secret Country', 'geometry': SQUARE,
+    })
+    assert created.status_code == 200
+    pid = created.get_json()['plot_id']
     alice.post(f'/api/plots/{pid}/soil', GOOD_SOIL)
     alice.post(f'/api/plots/{pid}/assess', {'crop': 'Maize', 'currency': 'UGX'})
+    alice.post(f'/api/plots/{pid}/assess', {'crop': 'Rice', 'currency': 'UGX'})
     passport = alice.get(f'/api/plots/{pid}/passport').get_json()
     assert passport['app_url'] == 'https://agriland.example/'
+    assert {row['crop'] for row in passport['assessments']} == {'Maize', 'Rice'}
     r = alice.get(f'/api/plots/{pid}/passport.pdf')
     assert r.status_code == 200 and r.data.startswith(b'%PDF')
-    assert b'AGRILAND' in r.data
+    assert b'AGRILAND' in r.data and b'LAND PASSPORT' in r.data
+    assert b'Maize' in r.data and b'Rice' in r.data
+    assert b'Secret Owner' not in r.data and b'Secret Country' not in r.data
     assert b'https://agriland.example/' in r.data
     assert b'/passport.pdf' not in r.data
+
+
+def test_crop_comparison_uses_distinct_suitability_colors():
+    from types import SimpleNamespace
+    from app.services.report_service import GREEN_100, RED_BG, _crop_comparison
+
+    rows = [
+        SimpleNamespace(crop='Maize', suitability_class='S1', score=90,
+                        total_investment=1000, currency='UGX', roi_percent=20),
+        SimpleNamespace(crop='Rice', suitability_class='N', score=20,
+                        total_investment=2000, currency='UGX', roi_percent=-5),
+    ]
+    table = _crop_comparison(rows)
+    backgrounds = [command for command in table._bkgrndcmds if command[0] == 'BACKGROUND']
+    assert backgrounds[1][3] == GREEN_100
+    assert backgrounds[2][3] == RED_BG
 
 
 def test_public_app_url_is_normalized_and_validated(app):

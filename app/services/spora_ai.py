@@ -4,7 +4,7 @@ SPORA AI – simple-language farm advisor for AGRILAND.
 Answers come from:
   1) Built-in farm knowledge (this file) – clear words for farmers
   2) Your plot data in AGRILAND (soil + suitability) when a plot is selected
-  3) Optional future: connect an external AI model using the same API shape
+  3) Optional external AI providers (Gemini, Groq or Mistral) using the same API shape
 
 Always prefer short sentences and practical steps.
 """
