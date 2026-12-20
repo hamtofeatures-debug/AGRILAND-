@@ -121,6 +121,8 @@ def test_passport_pdf(app, alice):
     r = alice.get(f'/api/plots/{pid}/passport.pdf')
     assert r.status_code == 200 and r.data.startswith(b'%PDF')
     assert b'AGRILAND' in r.data and b'LAND PASSPORT' in r.data
+    assert b'AGRILAND Land Investment Passport' in r.data
+    assert b'Land Investment Passport' in r.data
     assert b'Maize' in r.data and b'Rice' in r.data
     assert b'Soil reaction' in r.data and b'Limiting pH' in r.data
     assert b'Projected ROI comparison' in r.data and b'Key notes for review' in r.data

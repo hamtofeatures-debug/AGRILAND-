@@ -681,7 +681,7 @@ def build_passport_pdf(plot, soil, assessment, enterprise=None, climate=None, ap
 
     def draw_page(canvas, doc):
         canvas.saveState()
-        canvas.setTitle(f'AGRILAND Land Passport - {plot.name}')
+        canvas.setTitle('AGRILAND Land Investment Passport')
         canvas.setAuthor('AGRILAND')
         canvas.setSubject('Land investment decision-support summary')
         canvas.setKeywords('AGRILAND, land passport, agricultural decision support')
@@ -702,7 +702,7 @@ def build_passport_pdf(plot, soil, assessment, enterprise=None, climate=None, ap
         canvas.setFont('Helvetica-Bold', 17)
         canvas.drawString(72, PAGE_HEIGHT - 28, 'AGRILAND')
         canvas.setFont('Helvetica', 9)
-        canvas.drawString(72, PAGE_HEIGHT - 44, 'Land Passport')
+        canvas.drawString(72, PAGE_HEIGHT - 44, 'Land Investment Passport')
         draw_qr_stamp(canvas, PAGE_WIDTH - 146, PAGE_HEIGHT - 60, width=110, height=54)
         canvas.setFillColor(GOLD)
         canvas.rect(0, PAGE_HEIGHT - 68, PAGE_WIDTH, 4, fill=1, stroke=0)
