@@ -154,9 +154,24 @@ def test_qr_stamp_has_matrix_and_passport_text():
     from app.services.report_service import draw_qr_stamp
 
     canvas = Mock()
-    draw_qr_stamp(canvas, 0, 0, size=54)
+    draw_qr_stamp(canvas, 0, 0, width=110, height=54)
     assert canvas.rect.call_count >= 10
     assert canvas.drawCentredString.call_count == 2
+    outer = canvas.rect.call_args_list[0].args
+    assert outer[2] > outer[3]
+
+
+def test_app_qr_has_center_logo(monkeypatch):
+    from unittest.mock import Mock
+    import app.services.report_service as report
+
+    logo = Mock()
+    monkeypatch.setattr(report, 'draw_agriland_logo', logo)
+    monkeypatch.setattr(report.renderPDF, 'draw', lambda *args: None)
+    flowable = report.QRFlowable('https://agriland.example/', size=80)
+    flowable.canv = Mock()
+    flowable.draw()
+    assert logo.call_count == 1
 
 
 def test_limiting_factor_falls_back_to_stored_qualities():

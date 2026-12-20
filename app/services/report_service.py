@@ -170,22 +170,25 @@ def draw_agriland_logo(canvas, x, y, width, height, on_dark=False):
     canvas.restoreState()
 
 
-def draw_qr_stamp(canvas, x, y, size=56):
+def draw_qr_stamp(canvas, x, y, width=110, height=54):
     canvas.saveState()
-    canvas.translate(x + size / 2, y + size / 2)
+    canvas.translate(x + width / 2, y + height / 2)
     canvas.rotate(-3)
-    canvas.translate(-size / 2, -size / 2)
+    canvas.translate(-width / 2, -height / 2)
     canvas.setStrokeColor(colors.white)
     canvas.setFillColor(colors.white)
     canvas.setLineWidth(1.1)
+    canvas.rect(0, 0, width, height, stroke=1, fill=0)
+    finder_size = height * 0.18
 
     def finder(fx, fy):
-        canvas.rect(fx, fy, size * 0.18, size * 0.18, stroke=1, fill=0)
-        canvas.rect(fx + size * 0.05, fy + size * 0.05, size * 0.08, size * 0.08, stroke=0, fill=1)
+        canvas.rect(fx, fy, finder_size, finder_size, stroke=1, fill=0)
+        canvas.rect(fx + finder_size * 0.28, fy + finder_size * 0.28,
+                    finder_size * 0.44, finder_size * 0.44, stroke=0, fill=1)
 
-    finder(size * 0.05, size * 0.05)
-    finder(size * 0.77, size * 0.05)
-    finder(size * 0.05, size * 0.77)
+    finder(width * 0.04, height * 0.06)
+    finder(width * 0.78, height * 0.06)
+    finder(width * 0.04, height * 0.76)
     modules = [
         (0.30, 0.08, 0.06, 0.04), (0.40, 0.08, 0.04, 0.04),
         (0.55, 0.08, 0.08, 0.04), (0.68, 0.08, 0.04, 0.04),
@@ -199,14 +202,14 @@ def draw_qr_stamp(canvas, x, y, size=56):
         (0.70, 0.62, 0.04, 0.04),
     ]
     for rx, ry, rw, rh in modules:
-        canvas.rect(rx * size, ry * size, rw * size, rh * size, stroke=0, fill=1)
-    canvas.setFont('Helvetica-Bold', max(5, size * 0.115))
-    canvas.drawCentredString(size / 2, size * 0.53, 'AGRILAND')
-    canvas.setFont('Helvetica', max(3.5, size * 0.075))
-    canvas.drawCentredString(size / 2, size * 0.42, 'LAND PASSPORT')
+        canvas.rect(rx * width, ry * height, rw * width, rh * height, stroke=0, fill=1)
+    canvas.setFont('Helvetica-Bold', max(6, height * 0.15))
+    canvas.drawCentredString(width / 2, height * 0.56, 'AGRILAND')
+    canvas.setFont('Helvetica', max(4, height * 0.09))
+    canvas.drawCentredString(width / 2, height * 0.43, 'LAND PASSPORT')
     canvas.setLineWidth(0.6)
-    canvas.line(size * 0.25, size * 0.36, size * 0.75, size * 0.36)
-    canvas.line(size * 0.25, size * 0.32, size * 0.75, size * 0.32)
+    canvas.line(width * 0.25, height * 0.34, width * 0.75, height * 0.34)
+    canvas.line(width * 0.25, height * 0.30, width * 0.75, height * 0.30)
     canvas.restoreState()
 
 
@@ -284,17 +287,29 @@ class FeasibilityBarFlowable(Flowable):
 
 
 class QRFlowable(Flowable):
-    def __init__(self, value, size=72):
+    def __init__(self, value, size=80, branded=True):
         super().__init__()
         self.value = value
         self.width = size
         self.height = size
+        self.branded = branded
 
     def draw(self):
         drawing = Drawing(self.width, self.height)
         drawing.add(qr.QrCodeWidget(self.value, barWidth=self.width, barHeight=self.height,
                                     barLevel='H', barBorder=2))
         renderPDF.draw(drawing, self.canv, 0, 0)
+        if self.branded:
+            badge = self.width * 0.24
+            x = (self.width - badge) / 2
+            y = (self.height - badge) / 2
+            self.canv.setFillColor(colors.white)
+            self.canv.roundRect(x, y, badge, badge, 3, fill=1, stroke=0)
+            self.canv.setStrokeColor(GREEN_800)
+            self.canv.setLineWidth(0.6)
+            self.canv.roundRect(x, y, badge, badge, 3, fill=0, stroke=1)
+            draw_agriland_logo(self.canv, x + badge * 0.18, y + badge * 0.12,
+                               badge * 0.64, badge * 0.72)
 
 
 def _section(title, badge=None):
@@ -688,7 +703,7 @@ def build_passport_pdf(plot, soil, assessment, enterprise=None, climate=None, ap
         canvas.drawString(72, PAGE_HEIGHT - 28, 'AGRILAND')
         canvas.setFont('Helvetica', 9)
         canvas.drawString(72, PAGE_HEIGHT - 44, 'Land Passport')
-        draw_qr_stamp(canvas, PAGE_WIDTH - 92, PAGE_HEIGHT - 60, size=54)
+        draw_qr_stamp(canvas, PAGE_WIDTH - 146, PAGE_HEIGHT - 60, width=110, height=54)
         canvas.setFillColor(GOLD)
         canvas.rect(0, PAGE_HEIGHT - 68, PAGE_WIDTH, 4, fill=1, stroke=0)
         canvas.setStrokeColor(HAIR)
