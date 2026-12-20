@@ -103,7 +103,7 @@ It follows the same rules as the Master Package: **nothing is ever guessed**. If
 4. **Suitability**: needs pH, moisture, texture and at least two of N/P/K; shows the factor checklist, score, limiting factors and the other crops assessed
 5. **Enterprise** plan
 6. **Investment**: cost, revenue, profit chart, ROI, payback and the Invest / Proceed with caution / Do not invest rule
-7. **Passport**: verified stamp, a scannable QR code and link to the AGRILAND app, PDF download, sharing, and assessment history. The PDF includes an AGRILAND logo, QR-style stamp, real app-access QR code, soil flags, ROI chart, feasibility/action notes, and a latest-result-per-crop comparison with each assessment’s main limiting factor; owner, location, and detailed enterprise notes are omitted. Set `APP_BASE_URL` to the public app origin so scanned codes work after deployment. **Reports** lists one card per parcel; tapping a farm on Home opens its **parcel** screen with a tile for every step
+7. **Passport**: verified stamp, a scannable QR code and link to the AGRILAND app, PDF download, sharing, and assessment history. The PDF includes an AGRILAND logo, rectangular QR-style stamp, logo-centered app-access QR code, soil flags, ROI chart, feasibility/action notes, and a latest-result-per-crop comparison with each assessment’s main limiting factor; owner, location, and detailed enterprise notes are omitted. Set `APP_BASE_URL` to the public app origin so scanned codes work after deployment. **Reports** lists one card per parcel; tapping a farm on Home opens its **parcel** screen with a tile for every step
 
 Scan (SoilScan registration) is available at any time from the bottom bar.
 
