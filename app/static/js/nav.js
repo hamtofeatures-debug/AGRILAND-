@@ -5,6 +5,8 @@
     'use strict';
 
     function showView(name) {
+        // Farmer areas belong to user accounts: an admin can only ever open the admin dashboard.
+        if (window.AGRILAND_IS_ADMIN && name !== 'admin') name = 'admin';
         document.querySelectorAll('.app-view').forEach(function (v) {
             v.style.display = 'none';
         });

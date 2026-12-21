@@ -143,3 +143,12 @@ def test_admins_land_on_the_admin_dashboard_by_default():
     src = read('app', 'static', 'js', 'auth-gate.js')
     assert "user.is_admin ? 'admin' : 'home'" in src
     assert "AgrilandShowView('home')" not in src           # no forced farmer Home after sign-in
+
+
+def test_farmer_areas_are_closed_to_admins():
+    nav = read('app', 'static', 'js', 'nav.js')
+    assert "window.AGRILAND_IS_ADMIN && name !== 'admin'" in nav
+    gate = read('app', 'static', 'js', 'auth-gate.js')
+    assert "classList.toggle('admin-shell'" in gate
+    css = read('app', 'static', 'css', 'agriland.css')
+    assert 'body.admin-shell .bottom-nav' in css
