@@ -11,7 +11,7 @@
         var target = document.getElementById('view-' + name);
         if (target) target.style.display = 'block';
 
-        document.querySelectorAll('.bottom-nav a[data-view]').forEach(function (a) {
+        document.querySelectorAll('.bottom-nav a[data-view], .desk-nav a[data-view]').forEach(function (a) {
             a.classList.toggle('active', a.getAttribute('data-view') === name);
         });
 

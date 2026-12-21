@@ -88,8 +88,9 @@
       role.textContent = u.role || (u.is_admin ? 'admin' : 'user');
       role.className = 'badge fs-6 ' + (u.is_admin ? 'bg-dark' : 'bg-success');
     }
-    const adminLink = el('profile-admin-link');
-    if (adminLink) adminLink.style.display = u.is_admin ? '' : 'none';
+    document.querySelectorAll('[data-admin-link]').forEach(function (link) {
+      link.style.display = u.is_admin ? '' : 'none';
+    });
     if (el('profile-edit-name')) el('profile-edit-name').value = u.name || '';
     if (el('profile-edit-phone')) el('profile-edit-phone').value = u.phone || '';
   }

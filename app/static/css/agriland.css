@@ -224,3 +224,40 @@ img, canvas, svg { max-width: 100%; }
 }
 @media print { .app-bar, .bottom-nav, .no-print { display: none !important; } body { background: #fff !important; padding-bottom: 0 !important; } }
 .st.na { background: #aab4ac; }
+
+.admin-stat-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.admin-stat-grid .stat { margin: 0; }
+.admin-dashboard-grid { display: block; }
+.admin-main-column, .admin-side-column { min-width: 0; }
+.admin-table-wrap { overflow: hidden; border-radius: 14px; background: #fff; box-shadow: var(--shadow); }
+.admin-table { margin: 0; }
+.admin-table th { color: var(--muted); font-size: .78rem; font-weight: 600; }
+.admin-table td { vertical-align: middle; }
+.admin-table .nm { font-weight: 600; }
+.admin-table .sz { color: var(--muted); font-size: .82rem; }
+.admin-table .actions { white-space: nowrap; }
+
+@media (min-width: 992px) {
+  .app-bar-inner { max-width: 1280px; }
+  .app-main { max-width: 1280px; padding: 24px 28px 40px; }
+  .app-main > .app-view:not(#view-admin) { max-width: 1000px; margin-left: auto; margin-right: auto; }
+  #view-admin .admin-page-head { margin-top: 0; }
+  .admin-stat-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; }
+  .admin-stat-grid .stat { padding: 16px 12px; }
+  .admin-stat-grid .stat b { font-size: 1.45rem; }
+  .admin-dashboard-grid { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(300px, 1fr); gap: 20px; align-items: start; }
+  .admin-side-column .section-head:first-child { margin-top: 0; }
+  .admin-table-wrap { border-radius: 16px; }
+  .admin-table th { background: var(--g50); text-transform: uppercase; letter-spacing: .04em; }
+  .admin-table td { padding: 12px 14px; }
+  .admin-table .btn-sm { white-space: nowrap; }
+}
+
+@media (max-width: 575.98px) {
+  .admin-stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .admin-table-wrap { background: transparent; box-shadow: none; overflow: visible; }
+  .admin-table .actions { white-space: normal; }
+  .admin-table td { padding: .35rem 0; }
+}
+
+html[data-theme="dark"] .admin-table-wrap { background: #16231b; }

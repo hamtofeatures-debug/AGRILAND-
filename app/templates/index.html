@@ -50,6 +50,11 @@
             <img class="logo-mark" src="{{ url_for('static', filename='img/logo.svg') }}" alt="">
             <span>AGRILAND</span>
         </a>
+        <nav class="desk-nav" aria-label="Desktop navigation">
+            <a href="#" data-view="home">Home</a>
+            <a href="#" data-view="reports">Reports</a>
+            <a href="#" data-view="admin" data-admin-link style="display:none;">Admin</a>
+        </nav>
         <div class="app-actions">
             <a class="icon-btn" href="#" data-view="settings" id="btn-settings" title="Settings" aria-label="Settings">
                 <i class="fa-solid fa-gear"></i>
@@ -59,7 +64,7 @@
     </div>
 </header>
 
-<main class="page page-narrow">
+<main class="page page-narrow app-main">
 
     <section id="view-home" class="app-view">
         <section class="welcome">
@@ -91,7 +96,7 @@
             <a class="tile" href="#" data-view="scanner"><span class="tile-ic"><i class="fa-solid fa-qrcode"></i></span>Scan SoilScan</a>
             <a class="tile" href="#" data-view="reports"><span class="tile-ic"><i class="fa-solid fa-chart-column"></i></span>Reports</a>
             <a class="tile" href="#" id="tile-spora"><span class="tile-ic tile-ai"><img src="{{ url_for('static', filename='img/spora-icon.svg') }}" alt=""></span>SPORA AI</a>
-            <a class="tile" href="#" data-view="admin" id="tile-admin" style="display:none;"><span class="tile-ic"><i class="fa-solid fa-user-shield"></i></span>Admin</a>
+            <a class="tile" href="#" data-view="admin" data-admin-link id="tile-admin" style="display:none;"><span class="tile-ic"><i class="fa-solid fa-user-shield"></i></span>Admin</a>
         </div>
         <div class="stat-row">
             <div class="stat"><b id="stat-parcels">0</b><span>Farms</span></div>
@@ -826,7 +831,7 @@
             <a class="list-group-item list-group-item-action py-3" href="#" data-view="reports">
                 <i class="fa-solid fa-chart-simple text-success me-3"></i>Reports &amp; passports
             </a>
-            <a class="list-group-item list-group-item-action py-3" href="#" data-view="admin" id="profile-admin-link" style="display:none;">
+            <a class="list-group-item list-group-item-action py-3" href="#" data-view="admin" data-admin-link id="profile-admin-link" style="display:none;">
                 <i class="fa-solid fa-user-shield text-success me-3"></i>Admin module
             </a>
             <a class="list-group-item list-group-item-action py-3" href="#" id="profile-edit-link">
@@ -1142,29 +1147,33 @@ const char* DEVICE_KEY    = "agl_PASTE_YOUR_KEY_HERE";
     </section>
 
     <section id="view-admin" class="app-view" style="display:none;">
-        <div class="section-head"><h5>Admin panel</h5><span class="text-muted small">Staff only</span></div>
+        <div class="section-head admin-page-head"><div><h5>Admin panel</h5><div class="text-muted small">System operations and access</div></div><span class="badge bg-dark">Staff only</span></div>
         <div class="card card-custom p-3 mb-3" id="admin-gate">
             <p class="mb-2">This area is for <strong>administrators</strong> only. Farmers use Home, Map, Soil, Assess and SPORA.</p>
             <p class="small text-muted mb-0">Log in with an admin account to see system stats, users and all parcels.</p>
         </div>
         <div id="admin-content" style="display:none;">
-            <div class="stat-row mb-3">
+            <div class="admin-stat-grid mb-3">
                 <div class="stat"><b id="adm-users">—</b><span>Users</span></div>
                 <div class="stat"><b id="adm-parcels">—</b><span>Parcels</span></div>
                 <div class="stat"><b id="adm-assess">—</b><span>Assessments</span></div>
-            </div>
-            <div class="stat-row mb-3">
                 <div class="stat"><b id="adm-soil">—</b><span>Soil readings</span></div>
                 <div class="stat"><b id="adm-chats">—</b><span>SPORA chats</span></div>
                 <div class="stat"><b id="adm-farmers">—</b><span>Farmers</span></div>
             </div>
-            <div class="section-head"><h5>Users</h5></div>
-            <div id="admin-users" class="mb-3"></div>
-            <div class="section-head"><h5>Recent parcels</h5></div>
-            <div id="admin-parcels"></div>
-            <div class="section-head mt-3"><h5>Audit log</h5></div>
-            <div id="admin-audit" class="mb-3 small"></div>
-            <div class="section-head"><h5>SoilScan calibration</h5></div>
+            <div class="admin-dashboard-grid">
+                <div class="admin-main-column">
+                    <div class="section-head"><h5>Users</h5><span class="text-muted small">Accounts &amp; access</span></div>
+                    <div id="admin-users" class="mb-3"></div>
+                </div>
+                <div class="admin-side-column">
+                    <div class="section-head"><h5>Recent parcels</h5><span class="text-muted small">Latest mappings</span></div>
+                    <div id="admin-parcels" class="mb-3"></div>
+                    <div class="section-head"><h5>Audit log</h5><span class="text-muted small">Recent activity</span></div>
+                    <div id="admin-audit" class="mb-3 small"></div>
+                </div>
+            </div>
+            <div class="section-head"><h5>SoilScan calibration</h5><span class="text-muted small">Device trust</span></div>
             <div id="cal-wizard" class="mb-3"></div>
         </div>
     </section>

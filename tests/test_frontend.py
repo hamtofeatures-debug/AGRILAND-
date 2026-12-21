@@ -158,3 +158,16 @@ def test_passport_qr_is_accessible_and_targets_the_app(app):
     assert "img.alt = 'QR code to open the AGRILAND app'" in flow_js
     assert 'drawQr(appUrl)' in flow_js
     assert 'var url = link && link.href ? link.href' in flow_js
+
+
+def test_desktop_admin_layout_and_navigation_are_present(app):
+    html = page(app)
+    assert 'app-main' in html and 'desk-nav' in html
+    assert 'admin-stat-grid' in html and 'admin-dashboard-grid' in html
+    assert 'data-admin-link' in html
+    css = open(os.path.join(ROOT, 'app', 'static', 'css', 'agriland.css'), encoding='utf-8').read()
+    assert '@media (min-width: 992px)' in css
+    assert 'grid-template-columns: repeat(6' in css
+    admin_js = open(os.path.join(ROOT, 'app', 'static', 'js', 'admin.js'), encoding='utf-8').read()
+    assert 'tableShell' in admin_js and 'admin-table' in admin_js
+    assert "querySelectorAll('[data-admin-link]')" in admin_js
