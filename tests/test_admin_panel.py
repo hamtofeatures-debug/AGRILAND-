@@ -137,3 +137,9 @@ def test_admin_can_retire_and_reactivate_a_device(alice, admin):
 
 def test_register_and_retire_are_closed_to_farmers(alice):
     assert alice.post('/api/admin/devices', {'device_code': 'SCAN-4004'}).status_code == 403
+
+
+def test_admins_land_on_the_admin_dashboard_by_default():
+    src = read('app', 'static', 'js', 'auth-gate.js')
+    assert "user.is_admin ? 'admin' : 'home'" in src
+    assert "AgrilandShowView('home')" not in src           # no forced farmer Home after sign-in
