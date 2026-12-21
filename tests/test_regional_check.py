@@ -5,8 +5,9 @@ from app.services import regional_check as regional
 from conftest import GOOD_SOIL, make_plot
 
 
-def layer(name, value, unit=''):
-    return {'name': name, 'depths': [{'label': '0-5cm', 'unit': unit, 'values': {'mean': value}}]}
+def layer(name, value, d_factor=10):
+    return {'name': name, 'unit_measure': {'d_factor': d_factor, 'mapped_units': '', 'target_units': ''},
+            'depths': [{'label': '0-5cm', 'values': {'mean': value}}]}
 
 
 def soilgrids_payload():
@@ -31,6 +32,28 @@ def test_parser_rejects_implausible_values_and_keeps_valid_ones():
     assert parsed['warnings']
 
 
+def test_parser_honours_each_layers_d_factor():
+    payload = {'properties': {'layers': [
+        layer('phh2o', 53), layer('sand', 251), layer('silt', 350, d_factor=10), layer('clay', 399),
+    ]}}
+    parsed = regional.parse_soilgrids_response(payload)
+    assert parsed['ph'] == 5.3
+    assert parsed['sand'] == 25.1
+    assert parsed['silt'] == 35.0
+    assert parsed['clay'] == 39.9
+
+
+def test_unsupported_layers_and_null_means_are_skipped():
+    payload = {'properties': {'layers': [
+        layer('nitrogen', 249, d_factor=100), layer('phos', 20), layer('kcl', 2),
+        layer('phh2o', None), layer('sand', 400), layer('silt', 400), layer('clay', 200),
+    ]}}
+    parsed = regional.parse_soilgrids_response(payload)
+    assert parsed['ph'] is None
+    assert parsed['texture'] == 'loam'
+    assert 'nitrogen' not in parsed and 'phosphorus' not in parsed and 'potassium' not in parsed
+
+
 def test_fetch_soilgrids_uses_the_v2_query_contract(app):
     seen = {}
 
@@ -41,7 +64,7 @@ def test_fetch_soilgrids_uses_the_v2_query_contract(app):
             return soilgrids_payload()
 
     class HTTP:
-        def post(self, url, **kwargs):
+        def get(self, url, **kwargs):
             seen.update(url=url, kwargs=kwargs)
             return Response()
 
@@ -49,18 +72,35 @@ def test_fetch_soilgrids_uses_the_v2_query_contract(app):
         result = regional.fetch_soilgrids(2.0, 32.0, http=HTTP())
     assert result['ph'] == 6.2 and result['texture'] == 'loam'
     assert seen['url'] == regional.SOILGRIDS_URL
-    assert seen['kwargs']['json']['lat'] == 2.0 and seen['kwargs']['json']['lon'] == 32.0
-    assert 'phh2o' in seen['kwargs']['json']['property']
+    assert seen['url'].startswith('https://rest.isric.org/')
+    params = seen['kwargs']['params']
+    assert params['lat'] == 2.0 and params['lon'] == 32.0
+    assert 'phh2o' in params['property']
+    assert 'phos' not in params['property'] and 'kcl' not in params['property']
+    assert 'nitrogen' not in params['property']
 
 
-def test_nutrient_units_are_required_before_comparison():
+def test_cross_check_reports_unavailable_when_location_is_masked(app):
     payload = {'properties': {'layers': [
-        layer('nitrogen', 1, 'cmol/kg'), layer('phos', 20, 'mg/kg'), layer('kcl', 0.2, 'cmol/kg'),
+        layer('phh2o', None), layer('sand', None), layer('silt', None), layer('clay', None),
     ]}}
-    parsed = regional.parse_soilgrids_response(payload)
-    assert parsed['nitrogen'] == 140 and parsed['phosphorus'] == 20 and parsed['potassium'] == 78.2
-    unknown = regional.parse_soilgrids_response({'properties': {'layers': [layer('nitrogen', 1)]}})
-    assert unknown['nitrogen'] is None and unknown['warnings']
+
+    class Response:
+        status_code = 200
+
+        def json(self):
+            return payload
+
+    class HTTP:
+        def get(self, url, **kwargs):
+            return Response()
+
+    plot = SimpleNamespace(center_lat=2.7746, center_lng=32.2990)
+    soil = SimpleNamespace(ph=6.2, texture='loam')
+    with app.app_context():
+        result = regional.cross_check(plot, soil, http=HTTP())
+    assert result['status'] == 'unavailable' and result['verdict'] == 'inconclusive'
+    assert 'no usable values' in result['summary']
 
 
 def test_compare_soil_distinguishes_consistent_and_review():

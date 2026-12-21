@@ -1,15 +1,24 @@
-"""SoilGrids regional estimates compared with a parcel's soil profile."""
+"""SoilGrids regional estimates compared with a parcel's soil profile.
+
+Uses the ISRIC SoilGrids v2 REST API at rest.isric.org (the former
+rest.soilgrids.org service has been paused). The API is queried with GET and
+returns each layer's mean already described by a d_factor and target units.
+
+Only pH and soil texture are cross-checked: SoilGrids does not map phosphorus
+or potassium, and its total nitrogen (g/kg) is not comparable with the
+plant-available nitrogen AGRILAND stores on a parcel.
+"""
 import json
 import math
 
 import requests
 from flask import current_app
 
-SOILGRIDS_URL = 'https://rest.soilgrids.org/soilgrids/v2.0/properties/query'
+SOILGRIDS_URL = 'https://rest.isric.org/soilgrids/v2.0/properties/query'
 SOURCE = 'SoilGrids regional estimate'
 REGIONAL_NOTE = ('SoilGrids describes the surrounding region, not this exact parcel. '
                  'This is supporting evidence, not SoilScan or laboratory validation.')
-PROPERTIES = ['phh2o', 'nitrogen', 'phos', 'kcl', 'sand', 'silt', 'clay']
+PROPERTIES = ['phh2o', 'sand', 'silt', 'clay']
 TEXTURE_REFERENCES = {
     'sand': (90, 5, 5),
     'loamy sand': (80, 10, 10),
@@ -49,6 +58,7 @@ def _finite(value):
 
 
 def _layer_values(payload):
+    """Extract {layer name: mean + d_factor} from a SoilGrids v2 response."""
     if not isinstance(payload, dict):
         return {}
     properties = payload.get('properties')
@@ -64,6 +74,15 @@ def _layer_values(payload):
         name = layer.get('name') or layer.get('property')
         if name not in PROPERTIES:
             continue
+        unit = layer.get('unit_measure') or {}
+        if not isinstance(unit, dict):
+            unit = {}
+        try:
+            d_factor = float(unit.get('d_factor') or 1)
+        except (TypeError, ValueError):
+            d_factor = 1.0
+        if not math.isfinite(d_factor) or d_factor <= 0:
+            d_factor = 1.0
         depths = layer.get('depths') or layer.get('depth') or []
         if isinstance(depths, dict):
             depths = [depths]
@@ -80,44 +99,15 @@ def _layer_values(payload):
                 raw = values.get('median')
             if raw is None:
                 continue
-            found[name] = {'raw': raw, 'unit': depth.get('unit') or layer.get('unit') or ''}
+            found[name] = {'raw': raw, 'd_factor': d_factor}
             break
     return found
 
 
-def _ph_value(raw):
-    value = _finite(raw)
-    if value > 20:
-        value /= 10
-    if not 3 <= value <= 10:
-        raise ValueError('pH outside a plausible range')
-    return round(value, 2)
-
-
-def _texture_value(raw):
-    value = _finite(raw)
-    if value > 100:
-        value /= 10
-    if not 0 <= value <= 100:
-        raise ValueError('texture fraction outside a plausible range')
-    return value
-
-
-def _nutrient_value(name, raw, unit):
-    value = _finite(raw)
-    unit_text = str(unit or '').lower().replace(' ', '')
-    if 'cmol' in unit_text:
-        factor = {'nitrogen': 140, 'phos': 310, 'kcl': 391}[name]
-    elif 'mg/kg' in unit_text or 'ppm' in unit_text:
-        factor = 1
-    elif 'g/kg' in unit_text:
-        factor = 1000
-    else:
-        raise ValueError('nutrient unit was not supplied')
-    value *= factor
-    limits = {'nitrogen': (0, 500), 'phos': (0, 500), 'kcl': (0, 2000)}[name]
-    if not limits[0] <= value <= limits[1]:
-        raise ValueError('nutrient value outside a plausible range')
+def _scaled_value(layer, name, lo, hi):
+    value = _finite(layer['raw']) / layer['d_factor']
+    if not lo <= value <= hi:
+        raise ValueError(f'{name} outside a plausible range')
     return round(value, 2)
 
 
@@ -133,29 +123,26 @@ def classify_texture(sand, silt, clay):
 
 
 def parse_soilgrids_response(payload):
-    """Parse common SoilGrids v2 response shapes without trusting scaling or units."""
+    """Parse a SoilGrids v2 response, scaling each mean by its layer's d_factor.
+
+    Values that are missing (masked urban pixels return null means) or outside
+    a plausible range are skipped with a warning instead of failing the check.
+    """
     layers = _layer_values(payload)
-    result = {key: None for key in ('ph', 'nitrogen', 'phosphorus', 'potassium', 'sand', 'silt', 'clay', 'texture')}
+    result = {key: None for key in ('ph', 'sand', 'silt', 'clay', 'texture')}
     warnings = []
-    converters = {
-        'phh2o': ('ph', _ph_value),
-        'sand': ('sand', _texture_value),
-        'silt': ('silt', _texture_value),
-        'clay': ('clay', _texture_value),
-    }
-    for layer_name, (key, converter) in converters.items():
+    converters = (
+        ('phh2o', 'ph', 3, 10),
+        ('sand', 'sand', 0, 100),
+        ('silt', 'silt', 0, 100),
+        ('clay', 'clay', 0, 100),
+    )
+    for layer_name, key, lo, hi in converters:
         if layer_name not in layers:
             continue
         try:
-            result[key] = converter(layers[layer_name]['raw'])
+            result[key] = _scaled_value(layers[layer_name], key, lo, hi)
         except (TypeError, ValueError, OverflowError) as exc:
-            warnings.append(f'{key}: {exc}')
-    for layer_name, key in (('nitrogen', 'nitrogen'), ('phos', 'phosphorus'), ('kcl', 'potassium')):
-        if layer_name not in layers:
-            continue
-        try:
-            result[key] = _nutrient_value(layer_name, layers[layer_name]['raw'], layers[layer_name]['unit'])
-        except (TypeError, ValueError, OverflowError, KeyError) as exc:
             warnings.append(f'{key}: {exc}')
     if all(result[key] is not None for key in ('sand', 'silt', 'clay')):
         try:
@@ -175,9 +162,9 @@ def fetch_soilgrids(lat, lng, http=None):
         raise RegionalCheckUnavailable('This parcel has no valid location for a regional check.')
     http = http or requests
     try:
-        response = http.post(SOILGRIDS_URL, json={
-            'lat': round(float(lat), 5), 'lon': round(float(lng), 5),
-            'property': PROPERTIES, 'depth': ['0-5cm'], 'value': ['mean'],
+        response = http.get(SOILGRIDS_URL, params={
+            'lat': round(lat, 5), 'lon': round(lng, 5),
+            'property': PROPERTIES, 'depth': ['0-5cm'], 'values': ['mean'],
         }, timeout=(3, float(current_app.config.get('REGIONAL_CHECK_TIMEOUT', 10))),
             headers={'User-Agent': 'AGRILAND/1.0 (regional soil cross-check)'})
     except (requests.RequestException, OSError) as exc:
@@ -236,10 +223,6 @@ def compare_soil(soil, regional):
         _comparison('pH', parcel_ph, regional_ph),
         _comparison('Texture', parcel_texture, regional_texture, 'texture'),
     ]
-    for field, key in (('Nitrogen', 'nitrogen'), ('Phosphorus', 'phosphorus'), ('Potassium', 'potassium')):
-        parcel_value, regional_value = _get(soil, key), regional.get(key)
-        if parcel_value is not None and regional_value is not None:
-            comparisons.append(_comparison(field, parcel_value, regional_value))
     available = [c for c in comparisons if c['status'] != 'not_available']
     if not available:
         verdict = 'inconclusive'
@@ -260,7 +243,7 @@ def compare_soil(soil, regional):
         'summary': summary, 'note': REGIONAL_NOTE, 'comparisons': comparisons,
         'parcel': {'ph': parcel_ph, 'texture': parcel_texture},
         'regional': {k: v for k, v in regional.items() if k in
-                     ('ph', 'nitrogen', 'phosphorus', 'potassium', 'sand', 'silt', 'clay', 'texture')},
+                     ('ph', 'sand', 'silt', 'clay', 'texture')},
         'warnings': regional.get('warnings') or [],
     }
 
@@ -278,9 +261,10 @@ def unavailable_result(message, soil=None):
 def cross_check(plot, soil, http=None):
     try:
         regional = fetch_soilgrids(_get(plot, 'center_lat'), _get(plot, 'center_lng'), http=http)
-        if not any(regional.get(key) is not None for key in
-                   ('ph', 'nitrogen', 'phosphorus', 'potassium', 'sand', 'silt', 'clay', 'texture')):
-            return unavailable_result('SoilGrids returned no usable values; the regional check is unavailable.', soil)
+        if not any(regional.get(key) is not None for key in ('ph', 'sand', 'silt', 'clay', 'texture')):
+            return unavailable_result(
+                'SoilGrids returned no usable values for this location (urban areas are often masked); '
+                'the regional check is unavailable.', soil)
         return compare_soil(soil, regional)
     except RegionalCheckUnavailable as exc:
         return unavailable_result(str(exc), soil)
