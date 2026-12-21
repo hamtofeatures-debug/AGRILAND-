@@ -79,6 +79,7 @@
     if (shell) shell.style.display = '';
     window.AGRILAND_USER = user || null;
     window.AGRILAND_IS_ADMIN = !!(user && user.is_admin);
+    document.body.classList.toggle('admin-shell', window.AGRILAND_IS_ADMIN);
     document.querySelectorAll('[data-admin-link]').forEach(function (link) {
       link.style.display = window.AGRILAND_IS_ADMIN ? '' : 'none';
     });
@@ -94,6 +95,7 @@
     var shell = el('app-shell');
     if (auth) auth.classList.remove('hidden');
     if (shell) shell.style.display = 'none';
+    document.body.classList.remove('admin-shell');
     document.querySelectorAll('[data-admin-link]').forEach(function (link) { link.style.display = 'none'; });
     setError(msg || '');
   }

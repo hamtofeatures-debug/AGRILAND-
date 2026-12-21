@@ -291,3 +291,8 @@ html[data-theme="dark"] .admin-table-wrap { background: #16231b; }
 @media (max-width: 991px) {
     .admin-dashboard-grid, .admin-overview-row { grid-template-columns: 1fr; }
 }
+
+/* Admins get only the admin dashboard: farmer areas belong to user accounts. */
+body.admin-shell .bottom-nav,
+body.admin-shell .desk-nav,
+body.admin-shell .spora-fab { display: none !important; }
