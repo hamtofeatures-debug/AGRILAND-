@@ -20,7 +20,8 @@ def test_fresh_database_gets_full_schema(tmp_path):
         upgrade()
         from app import db
         names = set(sa.inspect(db.engine).get_table_names())
-        assert {'users', 'plots', 'soil_readings', 'assessments', 'devices', 'parcel_photos', 'alembic_version'} <= names
+        assert {'users', 'plots', 'soil_readings', 'assessments', 'devices', 'parcel_photos',
+                'regional_checks', 'ai_recommendations', 'alembic_version'} <= names
         assert 'user_id' in {c['name'] for c in sa.inspect(db.engine).get_columns('plots')}
 
 

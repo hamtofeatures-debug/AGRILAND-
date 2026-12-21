@@ -625,23 +625,76 @@ def _soil_note(key, value):
     return low_label, True
 
 
-def _review_notes(soil, assessment):
+def _review_notes(soil, assessment, regional=None):
     notes = []
     if not soil:
         notes.append('No soil reading yet; collect one before investing.')
     else:
         if getattr(soil, 'quality_status', None) != 'Validated':
-            notes.append('Provisional reading: verify with calibrated SoilScan readings.')
+            notes.append('Provisional reading: verify with calibrated SoilScan readings or a field/lab check.')
         if not getattr(soil, 'drainage', None):
             notes.append('Drainage is not recorded.')
         moisture = _numeric(getattr(soil, 'moisture', None))
         if moisture is not None and moisture < 15:
             notes.append(f'Soil moisture is {_number(moisture, 1)}% (marginal or low).')
+    if regional:
+        verdict = regional.get('verdict')
+        if verdict == 'review':
+            notes.insert(0, 'Regional cross-check needs review: SoilGrids differs from the parcel profile; confirm with field or lab evidence.')
+        elif verdict == 'consistent':
+            notes.append('Regional SoilGrids evidence is consistent; it does not replace parcel-level validation.')
+        elif regional.get('status') == 'unavailable':
+            notes.append('Regional cross-check unavailable; confirm manual soil values with field or lab evidence.')
     if assessment:
         factor = _limiting_factor(assessment)
         if factor != 'No major limiting factor':
             notes.append('Primary risk: ' + factor + '.')
     return notes[:3] or ['Review the assessment and confirm field conditions before investing.']
+
+
+def _regional_box(regional):
+    if not regional:
+        content = [_p('Not run yet. A SoilGrids regional estimate can support a pH and texture cross-check, but cannot validate a parcel reading.', SMALL)]
+    else:
+        content = [_p(regional.get('summary') or 'Regional cross-check unavailable.', BODY),
+                   _p(regional.get('note') or 'Regional evidence only; not parcel validation.', SMALL)]
+        comparisons = []
+        for item in regional.get('comparisons') or []:
+            if item.get('status') == 'not_available':
+                continue
+            parcel = item.get('parcel')
+            regional_value = item.get('regional')
+            comparisons.append(f"{item.get('field')}: parcel {parcel if parcel is not None else '—'} vs regional {regional_value if regional_value is not None else '—'} ({str(item.get('status')).replace('_', ' ')})")
+        if comparisons:
+            content.append(_p('; '.join(comparisons), SMALL))
+        if regional.get('warnings'):
+            content.append(_p('Some regional values were excluded because their units or values were not plausible.', SMALL))
+    table = Table([[content]], colWidths=[CONTENT_WIDTH])
+    table.setStyle(TableStyle([
+        ('BACKGROUND', (0, 0), (-1, -1), GREEN_50),
+        ('BOX', (0, 0), (-1, -1), 0.6, HAIR),
+        ('LEFTPADDING', (0, 0), (-1, -1), 8),
+        ('RIGHTPADDING', (0, 0), (-1, -1), 8),
+        ('TOPPADDING', (0, 0), (-1, -1), 6),
+        ('BOTTOMPADDING', (0, 0), (-1, -1), 6),
+    ]))
+    return table
+
+
+def _recommendation_text(assessment, recommendation):
+    if recommendation:
+        body = recommendation.get('body') or recommendation.get('recommendations')
+        if recommendation.get('ai_label'):
+            label = recommendation['ai_label']
+        elif recommendation.get('source') == 'ai':
+            label = 'AI · ' + str(recommendation.get('provider') or '').title()
+        else:
+            label = 'Built-in agronomy rules'
+        is_ai = recommendation.get('source') == 'ai'
+    else:
+        body = getattr(assessment, 'recommendations', None) if assessment is not None else None
+        label, is_ai = 'Built-in agronomy rules', False
+    return label, body or 'No recommendations are available yet.', is_ai
 
 
 def _enterprise_action(enterprise, soil):
@@ -705,7 +758,7 @@ def _crop_comparison(assessments):
 
 
 def build_passport_pdf(plot, soil, assessment, enterprise=None, climate=None, app_url=None, assessments=None,
-                       photo=None, photo_bytes=None):
+                       photo=None, photo_bytes=None, regional_check=None, recommendation=None):
     app_url = (app_url or 'http://localhost:5000/').rstrip('/') + '/'
     generated = utcnow().strftime('%Y-%m-%d %H:%M')
     report_number = _report_number(plot)
@@ -801,6 +854,19 @@ def build_passport_pdf(plot, soil, assessment, enterprise=None, climate=None, ap
     story.append(soil_meta)
     story.append(Spacer(1, 6))
 
+    regional_badge = (str(regional_check.get('verdict') or 'unavailable').replace('_', ' ').title()
+                      if regional_check else 'Not run')
+    story.extend(_section('Regional cross-check', regional_badge))
+    story.append(_regional_box(regional_check))
+    story.append(Spacer(1, 6))
+    recommendation_label, recommendation_body, recommendation_is_ai = _recommendation_text(assessment, recommendation)
+    story.extend(_section('Recommendations', recommendation_label))
+    story.append(_p(recommendation_body, BODY))
+    if recommendation_is_ai:
+        story.append(Spacer(1, 2))
+        story.append(_p('AI-generated guidance can be wrong. Confirm it with a local agricultural extension officer.', SMALL))
+    story.append(Spacer(1, 6))
+
     comparison_rows = _latest_crop_assessments(crop_assessments)
     classes = {getattr(row, 'suitability_class', None) for row in comparison_rows
                if getattr(row, 'suitability_class', None)}
@@ -872,7 +938,7 @@ def build_passport_pdf(plot, soil, assessment, enterprise=None, climate=None, ap
             story.append(_p('Regional average, not parcel measurements.', SMALL))
     story.append(Spacer(1, 8))
 
-    notes = _review_notes(soil, assessment)
+    notes = _review_notes(soil, assessment, regional_check)
     bottom_left = [_p('Key notes for review', VALUE)]
     bottom_left.extend(_p('• ' + note, SMALL) for note in notes)
     bottom_left.extend([Spacer(1, 3), _p(DISCLAIMER, SMALL)])

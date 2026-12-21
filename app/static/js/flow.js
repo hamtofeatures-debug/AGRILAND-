@@ -502,6 +502,69 @@
         return rows;
     }
 
+    function renderRegional(regional) {
+        var hasResult = !!regional;
+        var verdict = hasResult ? String(regional.verdict || regional.status || 'unavailable').replace('_', ' ') : 'Not run';
+        setText('res-regional-verdict', verdict.charAt(0).toUpperCase() + verdict.slice(1));
+        setText('res-regional-summary', hasResult ? regional.summary :
+            'Check the parcel profile against a SoilGrids regional estimate.');
+        setText('res-regional-note', hasResult ? regional.note :
+            'Regional evidence is not SoilScan or laboratory validation.');
+    }
+
+    function renderRecommendation(assessment) {
+        var recommendation = assessment && assessment.recommendation;
+        var body = recommendation ? (recommendation.body || recommendation.recommendations) : assessment && assessment.recommendations;
+        setText('res-ai-recommendations', body || 'No recommendations are available yet.');
+        var source = el('res-recommendation-source');
+        setText('res-recommendation-source', recommendation ? recommendation.ai_label : 'Built-in suitability rules');
+        if (source) {
+            source.dataset.source = recommendation ? recommendation.source : '';
+            source.dataset.cached = recommendation ? 'true' : 'false';
+        }
+    }
+
+    async function runRegionalCheck() {
+        var id = currentId();
+        if (!id) return;
+        var button = el('btn-regional-check');
+        if (button) button.disabled = true;
+        say('res-regional-status', 'Checking SoilGrids…');
+        try {
+            var response = await postJson('/api/plots/' + id + '/regional-check', {});
+            if (!response.ok || !response.data.success) throw new Error(response.data.message || 'The regional check failed.');
+            renderRegional(response.data.regional_check);
+            say('res-regional-status', 'Regional cross-check saved. It is supporting evidence, not parcel validation.', 'ok');
+        } catch (e) {
+            say('res-regional-status', e.message || 'The regional check failed.', 'error');
+        } finally {
+            if (button) button.disabled = false;
+        }
+    }
+
+    async function runAIRecommendations() {
+        var id = currentId();
+        if (!id) return;
+        var button = el('btn-ai-recommendations');
+        var source = el('res-recommendation-source');
+        var refresh = !!(source && source.dataset.source === 'built-in' && source.dataset.cached === 'true');
+        if (button) button.disabled = true;
+        say('res-recommendation-status', 'Preparing recommendations…');
+        try {
+            var response = await postJson('/api/plots/' + id + '/recommendations', { refresh: refresh });
+            if (!response.ok || !response.data.success) throw new Error(response.data.message || 'Recommendations failed.');
+            renderRecommendation({ recommendation: response.data.recommendation, recommendations: (el('res-recs') || {}).textContent });
+            var reason = response.data.fallback_reason;
+            if (response.data.recommendation.source === 'ai') say('res-recommendation-status', 'AI recommendations saved.', 'ok');
+            else if (reason === 'daily_limit' || reason === 'minute_limit') say('res-recommendation-status', 'AI limit reached; built-in guidance is shown.', 'warn');
+            else say('res-recommendation-status', 'AI is unavailable; built-in guidance is shown.', 'warn');
+        } catch (e) {
+            say('res-recommendation-status', e.message || 'Recommendations failed.', 'error');
+        } finally {
+            if (button) button.disabled = false;
+        }
+    }
+
     function renderResults(history, extra) {
         var box = el('assessment-result');
         if (!history.length) { box.style.display = 'none'; return; }
@@ -548,6 +611,8 @@
 
         setText('res-plain', a.limiting_plain || '');
         setText('res-recs', a.recommendations || '');
+        renderRegional(a.regional_check);
+        renderRecommendation(a);
         setText('res-trust', extra && extra.trust ? extra.trust : '');
 
         var others = history.slice(1, 6);
@@ -595,7 +660,7 @@
         var s = r.data.suitability || {};
         var trust = [s.soil_trust_note,
             s.points_planned ? 'Sampled ' + s.points_used + ' of ' + s.points_planned + ' planned points.' : '',
-            s.coverage, s.range_note, s.climate_note].filter(Boolean).join(' ');
+            s.coverage, s.range_note, s.climate_note, s.regional_check && s.regional_check.summary].filter(Boolean).join(' ');
         if (window.AgrilandUpdateStepper) window.AgrilandUpdateStepper();
         return { trust: trust };
     }
@@ -833,6 +898,15 @@
         }
     }
 
+    function renderPassportInsights(regional, recommendation, assessment) {
+        setText('pp-regional-summary', regional ? regional.summary : 'Not run yet. Download the PDF for the regional evidence note.');
+        setText('pp-regional-note', regional ? regional.note : 'SoilGrids regional evidence is not parcel validation.');
+        var saved = recommendation || (assessment && assessment.recommendation);
+        var body = saved ? (saved.body || saved.recommendations) : assessment && assessment.recommendations;
+        setText('pp-recommendation-body', body || 'No recommendations are available yet.');
+        setText('pp-recommendation-source', saved ? (saved.ai_label || (saved.source === 'ai' ? 'AI recommendation' : 'Built-in agronomy rules')) : 'Built-in suitability rules');
+    }
+
     async function loadPassport() {
         var id = await ensurePlot();
         await refreshPlot();
@@ -840,6 +914,7 @@
             setText('pp-farm', 'No parcel selected');
             setText('pp-report-number', '—');
             renderPhoto(null, null);
+            renderPassportInsights(null, null, null);
             return;
         }
         var p = await getJson('/api/plots/' + id + '/passport');
@@ -859,6 +934,7 @@
         setText('pp-moisture', fmt(soil && soil.moisture, '%'));
         setText('pp-source', soil && soil.source ? soil.source : 'Not available');
         setStamp(!soil ? 'none' : (soil.quality_status === 'Validated' ? 'verified' : 'pending'));
+        renderPassportInsights(d.regional_check, d.recommendation, d.assessment);
 
         var pdf = '/api/plots/' + id + '/passport.pdf';
         el('btn-passport-pdf').href = pdf;
@@ -1071,6 +1147,8 @@
             if (!id) return;
             if (await deleteParcel(id, plot && plot.name)) showView('home');
         });
+        if (el('btn-regional-check')) el('btn-regional-check').addEventListener('click', runRegionalCheck);
+        if (el('btn-ai-recommendations')) el('btn-ai-recommendations').addEventListener('click', runAIRecommendations);
         if (el('pp-photo-input')) el('pp-photo-input').addEventListener('change', function () {
             uploadPhoto(currentId(), this.files && this.files[0]);
         });
