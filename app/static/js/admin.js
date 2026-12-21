@@ -7,6 +7,15 @@
             return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[m];
         });
     }
+    function cell(label, content, className) {
+        return '<td data-label="' + escapeHtml(label) + '"' + (className ? ' class="' + className + '"' : '') + '>' + content + '</td>';
+    }
+    function tableShell(headers, rows, emptyLabel) {
+        if (!rows) return '<div class="text-muted small p-3">' + escapeHtml(emptyLabel) + '</div>';
+        return '<div class="table-responsive admin-table-wrap"><table class="table table-stack admin-table"><thead><tr>' +
+            headers.map(function (header) { return '<th>' + escapeHtml(header) + '</th>'; }).join('') +
+            '</tr></thead><tbody>' + rows + '</tbody></table></div>';
+    }
     async function me() {
         try {
             const res = await fetch('/api/auth/me');
@@ -16,8 +25,9 @@
     async function refreshAdminVisibility() {
         const data = await me();
         const isAdmin = !!(data.authenticated && data.user && data.user.is_admin);
-        const tile = el('tile-admin');
-        if (tile) tile.style.display = isAdmin ? '' : 'none';
+        document.querySelectorAll('[data-admin-link]').forEach(function (link) {
+            link.style.display = isAdmin ? '' : 'none';
+        });
         window.AGRILAND_IS_ADMIN = isAdmin;
         window.AGRILAND_USER = data.user || null;
         return isAdmin;
@@ -56,18 +66,20 @@
             }
             const ubox = el('admin-users');
             if (ubox && users.success) {
-                ubox.innerHTML = (users.users || []).map(function (u) {
-                    return '<div class="farm-item flex-column align-items-stretch">' +
-                        '<div class="d-flex align-items-center gap-2">' +
-                        '<div class="min-w-0 flex-grow-1"><div class="nm">' + escapeHtml(u.name) +
-                        ' <span class="badge ' + (u.role === 'admin' ? 'bg-dark' : 'bg-secondary') + '">' + escapeHtml(u.role) + '</span> ' +
-                        '<span class="badge ' + ((u.status || 'Active') === 'Disabled' ? 'bg-danger' : 'bg-success') + '">' + escapeHtml(u.status || 'Active') + '</span></div>' +
-                        '<div class="sz">' + escapeHtml(u.email) + (u.phone ? ' · ' + escapeHtml(u.phone) : '') + '</div></div></div>' +
-                        '<div class="d-flex flex-wrap gap-1 mt-2">' +
-                        '<button type="button" class="btn btn-sm btn-outline-success" data-act="role" data-id="' + u.id + '" data-role="' + (u.role === 'admin' ? 'user' : 'admin') + '">Make ' + (u.role === 'admin' ? 'user' : 'admin') + '</button>' +
-                        '<button type="button" class="btn btn-sm btn-outline-danger" data-act="status" data-id="' + u.id + '" data-status="' + ((u.status || 'Active') === 'Disabled' ? 'Active' : 'Disabled') + '">' + ((u.status || 'Active') === 'Disabled' ? 'Enable' : 'Disable') + '</button>' +
-                        '</div></div>';
-                }).join('') || '<div class="text-muted small">No users</div>';
+                const rows = (users.users || []).map(function (u) {
+                    const role = u.role || 'user';
+                    const status = u.status || 'Active';
+                    const nextRole = role === 'admin' ? 'user' : 'admin';
+                    const nextStatus = status === 'Disabled' ? 'Active' : 'Disabled';
+                    return '<tr>' +
+                        cell('User', '<div class="nm">' + escapeHtml(u.name) + '</div><div class="sz">' + escapeHtml(u.email) + (u.phone ? ' · ' + escapeHtml(u.phone) : '') + '</div>') +
+                        cell('Role & status', '<span class="badge ' + (role === 'admin' ? 'bg-dark' : 'bg-secondary') + '">' + escapeHtml(role) + '</span> <span class="badge ' + (status === 'Disabled' ? 'bg-danger' : 'bg-success') + '">' + escapeHtml(status) + '</span>') +
+                        cell('Actions', '<div class="d-flex flex-wrap gap-1">' +
+                            '<button type="button" class="btn btn-sm btn-outline-success" data-act="role" data-id="' + u.id + '" data-role="' + nextRole + '">Make ' + nextRole + '</button>' +
+                            '<button type="button" class="btn btn-sm btn-outline-danger" data-act="status" data-id="' + u.id + '" data-status="' + nextStatus + '">' + (nextStatus === 'Active' ? 'Enable' : 'Disable') + '</button></div>', 'actions') +
+                        '</tr>';
+                }).join('');
+                ubox.innerHTML = tableShell(['User', 'Role & status', 'Actions'], rows, 'No users');
                 ubox.querySelectorAll('button[data-act]').forEach(function (btn) {
                     btn.addEventListener('click', async function () {
                         const id = btn.getAttribute('data-id');
@@ -83,19 +95,23 @@
             }
             const pbox = el('admin-parcels');
             if (pbox && parcels.success) {
-                pbox.innerHTML = (parcels.parcels || []).map(function (p) {
-                    return '<div class="farm-item"><div class="farm-thumb"></div><div class="min-w-0">' +
-                        '<div class="nm">' + escapeHtml(p.name) + '</div>' +
-                        '<div class="sz">' + (p.area_ha != null ? p.area_ha.toFixed(2) + ' ha' : '—') +
-                        ' · ' + escapeHtml(p.region || p.country || '') +
-                        ' · ' + escapeHtml(p.owner_name || '') + '</div></div></div>';
-                }).join('') || '<div class="text-muted small">No parcels</div>';
+                const rows = (parcels.parcels || []).map(function (p) {
+                    return '<tr>' +
+                        cell('Parcel', '<div class="nm">' + escapeHtml(p.name) + '</div><div class="sz">' + escapeHtml(p.region || p.country || '') + '</div>') +
+                        cell('Owner', escapeHtml(p.owner_name || '—')) +
+                        cell('Area', p.area_ha != null ? p.area_ha.toFixed(2) + ' ha' : '—') +
+                        '</tr>';
+                }).join('');
+                pbox.innerHTML = tableShell(['Parcel', 'Owner', 'Area'], rows, 'No parcels');
             }
             const abox = el('admin-audit');
             if (abox && audit.success) {
-                abox.innerHTML = (audit.events || []).slice(0, 20).map(function (e) {
-                    return '<div class="mb-1">' + escapeHtml(e.created_at || '') + ' · <b>' + escapeHtml(e.action) + '</b> · ' + escapeHtml(e.detail || '') + '</div>';
-                }).join('') || '<div class="text-muted">No audit events yet.</div>';
+                const rows = (audit.events || []).slice(0, 20).map(function (e) {
+                    return '<tr>' + cell('Time', escapeHtml(e.created_at || '—')) +
+                        cell('Action', '<b>' + escapeHtml(e.action) + '</b>') +
+                        cell('Details', escapeHtml(e.detail || '—')) + '</tr>';
+                }).join('');
+                abox.innerHTML = tableShell(['Time', 'Action', 'Details'], rows, 'No audit events yet');
             }
         } catch (e) {
             if (gate) {
