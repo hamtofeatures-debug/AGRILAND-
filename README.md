@@ -95,6 +95,14 @@ It follows the same rules as the Master Package: **nothing is ever guessed**. If
 * `CLIMATE_AUTOFILL=0` switches it off. "Rainy month" means at least 50 mm.
 * Check the connection from the server: `python -c "from app import create_app; from app.services.climate import fetch_power_climatology as f; create_app(); print(f(2.77, 32.30))"`.
 
+## Regional soil cross-check and recommendations
+
+The Results screen can **Check with SoilGrids** to compare the parcel's pH and texture with a regional SoilGrids estimate. The cross-check sends the parcel centre coordinates to SoilGrids; AI recommendation prompts do not receive coordinates. The service validates response scaling and plausible ranges, classifies sand/silt/clay, and saves the comparison. SoilGrids describes the surrounding region, not the exact parcel: a consistent result is supporting evidence, **not** SoilScan or laboratory validation. A missing, malformed, or unavailable response is shown as unavailable rather than guessed.
+
+**Get AI recommendations** uses the same server-side Gemini → Groq → Mistral provider chain as SPORA. It sends only a short farm-data summary, not the parcel name, account identity, location names, or map coordinates. Recommendations are cached per assessment. If AI is unavailable or its limit is reached, AGRILAND shows clearly labelled built-in agronomy guidance instead. AI usage limits are configurable with `RECOMMENDATION_AI_PER_MINUTE` (5) and `RECOMMENDATION_AI_DAILY_LIMIT` (20); SoilGrids requests use `REGIONAL_CHECK_PER_MINUTE` (10) and `REGIONAL_CHECK_TIMEOUT` (10 seconds).
+
+The Land Passport and its PDF include **Regional cross-check** and **Recommendations** sections, including the AI/built-in label and the regional-evidence caveat.
+
 ## Farmer flow (same order as the Master Package)
 
 1. **Continue with Google** (this creates the account the first time)

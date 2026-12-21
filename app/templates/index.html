@@ -607,6 +607,25 @@
                 <p class="small text-muted mb-1" id="res-trust"></p>
                 <p class="small text-muted mt-2 mb-0" id="res-recs"></p>
             </div>
+            <div class="card card-custom p-3 mb-3" id="res-regional-box">
+                <div class="d-flex justify-content-between align-items-center gap-2 mb-2">
+                    <h6 class="fw-bold mb-0"><i class="fa-solid fa-satellite-dish text-success me-2"></i>Regional cross-check</h6>
+                    <span class="badge bg-secondary" id="res-regional-verdict">Not run</span>
+                </div>
+                <p class="small mb-1" id="res-regional-summary">Check the parcel profile against a SoilGrids regional estimate.</p>
+                <p class="small text-muted" id="res-regional-note">Regional evidence is not SoilScan or laboratory validation.</p>
+                <button type="button" class="btn btn-sm btn-outline-success" id="btn-regional-check"><i class="fa-solid fa-magnifying-glass me-1"></i> Check with SoilGrids</button>
+                <div class="small mt-2" id="res-regional-status" role="status" aria-live="polite"></div>
+            </div>
+            <div class="card card-custom p-3 mb-3" id="res-recommendation-box">
+                <div class="d-flex justify-content-between align-items-center gap-2 mb-2">
+                    <h6 class="fw-bold mb-0"><i class="fa-solid fa-robot text-success me-2"></i>Recommendations</h6>
+                    <span class="badge bg-secondary" id="res-recommendation-source">Built-in</span>
+                </div>
+                <p class="small" id="res-ai-recommendations"></p>
+                <button type="button" class="btn btn-sm btn-outline-success" id="btn-ai-recommendations"><i class="fa-solid fa-wand-magic-sparkles me-1"></i> Get AI recommendations</button>
+                <div class="small mt-2" id="res-recommendation-status" role="status" aria-live="polite"></div>
+            </div>
             <div id="res-others-box" style="display:none;">
                 <div class="section-head"><h5>Other crops assessed</h5></div>
                 <div class="card card-custom p-2" id="res-others"></div>
@@ -728,6 +747,15 @@
             </dl>
             <div class="stamp-verified pending" id="pp-stamp" aria-describedby="pp-stamp-note"><i class="fa-solid fa-minus" id="pp-stamp-ic" aria-hidden="true"></i> <span id="pp-stamp-text">NO DATA YET</span></div>
             <div class="small text-muted" id="pp-stamp-note" role="status" aria-live="polite">No soil data is available for this parcel yet.</div>
+            <div class="mt-3" id="pp-regional-box">
+                <div class="fw-semibold small"><i class="fa-solid fa-satellite-dish me-1"></i> Regional cross-check</div>
+                <div class="small text-muted" id="pp-regional-summary">Not run yet.</div>
+                <div class="small text-muted" id="pp-regional-note">SoilGrids regional evidence is not parcel validation.</div>
+            </div>
+            <div class="mt-3" id="pp-recommendation-box">
+                <div class="fw-semibold small"><i class="fa-solid fa-robot me-1"></i> Recommendations <span id="pp-recommendation-source" class="text-muted fw-normal"></span></div>
+                <div class="small text-muted" id="pp-recommendation-body"></div>
+            </div>
             <div class="mt-2">
                 <div class="qr-box"><div id="pp-qr" aria-describedby="pp-qr-caption"></div></div>
                 <p class="small mt-1" id="pp-qr-caption">Scan to open the AGRILAND app (sign-in required).</p>

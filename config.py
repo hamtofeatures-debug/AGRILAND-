@@ -114,6 +114,11 @@ class Config:
     SPORA_AI_PER_MINUTE = int(os.environ.get('SPORA_AI_PER_MINUTE', 10))             # AI answers per user per minute
     SPORA_AI_DAILY_LIMIT = int(os.environ.get('SPORA_AI_DAILY_LIMIT', 100))          # AI answers per user per day
 
+    REGIONAL_CHECK_TIMEOUT = float(os.environ.get('REGIONAL_CHECK_TIMEOUT', 10))
+    REGIONAL_CHECK_PER_MINUTE = int(os.environ.get('REGIONAL_CHECK_PER_MINUTE', 10))
+    RECOMMENDATION_AI_PER_MINUTE = int(os.environ.get('RECOMMENDATION_AI_PER_MINUTE', 5))
+    RECOMMENDATION_AI_DAILY_LIMIT = int(os.environ.get('RECOMMENDATION_AI_DAILY_LIMIT', 20))
+
     # Photos and videos farmers attach in SPORA (stored on disk, served only to their owner)
     SPORA_UPLOAD_DIR = os.environ.get('SPORA_UPLOAD_DIR') or os.path.join(INSTANCE_DIR, 'spora_uploads')
     SPORA_MAX_IMAGE_BYTES = int(os.environ.get('SPORA_MAX_IMAGE_MB', 10)) * 1024 * 1024

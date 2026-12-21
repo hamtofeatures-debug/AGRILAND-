@@ -125,6 +125,10 @@ def build_farm_block(context):
         lines.append(f'- Investment estimate (benchmarks): cost {cur} {_num(fin.get("total_investment"), "", 0)}, revenue '
                      f'{cur} {_num(fin.get("projected_revenue"), "", 0)}, profit {cur} {_num(fin.get("net_profit"), "", 0)}, '
                      f'ROI {_num(fin.get("roi_percent"), "%", 0)}, payback {_num(fin.get("payback_years"), "years")}')
+    regional = context.get('regional_check')
+    if regional:
+        lines.append('- Regional SoilGrids cross-check: ' + str(regional.get('summary') or 'unavailable') +
+                     ' ' + str(regional.get('note') or 'Regional evidence only, not parcel validation.'))
     if context.get('next_step'):
         lines.append(f'- Next AGRILAND step for this farmer: {context["next_step"]}')
     return '\n'.join(lines)

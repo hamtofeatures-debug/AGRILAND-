@@ -71,6 +71,43 @@ def _current_users_photo(plot):
     return ParcelPhoto.query.filter_by(plot_id=plot.id).first()
 
 
+def _owner_write_plot(plot_id):
+    plot, err = get_owned_plot(plot_id)
+    if err:
+        return None, err
+    if plot.user_id is None or plot.user_id != current_user.id:
+        return None, json_error(404, 'not_found', 'Parcel not found.')
+    return plot, None
+
+
+def _latest_regional_row(plot_id):
+    from app.models import RegionalCheck
+    return (RegionalCheck.query.filter_by(plot_id=plot_id)
+            .order_by(RegionalCheck.created_at.desc(), RegionalCheck.id.desc()).first())
+
+
+def _latest_assessment(plot_id, raw_id=None):
+    query = Assessment.query.filter_by(plot_id=plot_id)
+    if raw_id not in (None, ''):
+        try:
+            query = query.filter_by(id=int(raw_id))
+        except (TypeError, ValueError):
+            return None
+    return query.order_by(Assessment.created_at.desc(), Assessment.id.desc()).first()
+
+
+def _regional_payload(plot_id):
+    from app.services.regional_check import regional_check_json
+    return regional_check_json(_latest_regional_row(plot_id))
+
+
+def _recommendation_payload(assessment, plot):
+    if assessment is None or plot.user_id is None:
+        return None
+    from app.services.recommendations import latest_recommendation, recommendation_json
+    return recommendation_json(latest_recommendation(assessment.id, plot.user_id))
+
+
 @api_bp.route('/config')
 def app_config():
     return jsonify({
@@ -348,6 +385,7 @@ def assess(plot_id):
     if suit.get('unreviewed_ranges'):
         suit['range_note'] = ('Rainfall / depth ranges for this crop are general values that have not been '
                               'reviewed yet. Check them with an extension officer.')
+    suit['regional_check'] = _regional_payload(plot.id)
 
     finance = dict(finance)
     finance['currency'] = currency
@@ -357,7 +395,9 @@ def assess(plot_id):
     if suit['suitability_class'] == 'N' or (finance.get('roi_percent') or 0) < 0:
         finance['warning'] = 'Not recommended on current soil data: improve the land or choose another crop.'
     return jsonify({'success': True, 'assessment_id': assessment.id,
-                    'suitability': suit, 'finance': finance})
+                    'suitability': suit, 'finance': finance,
+                    'regional_check': suit['regional_check'],
+                    'recommendation': _recommendation_payload(assessment, plot)})
 
 
 def _recent_assessments(plot_id, limit=20):
@@ -376,6 +416,7 @@ def list_assessments(plot_id):
     if err:
         return err
     rows = _recent_assessments(plot.id)
+    regional = _regional_payload(plot.id)
     out = []
     for a in rows:
         try:
@@ -391,6 +432,7 @@ def list_assessments(plot_id):
             if suit.get('most_limiting') else '',
             'coverage': suit.get('coverage'), 'missing_factors': suit.get('missing_factors') or [],
             'recommendations': a.recommendations, 'method': a.method,
+            'regional_check': regional, 'recommendation': _recommendation_payload(a, plot),
             'currency': a.currency, 'finance': {
                 'land_prep': fin.get('land_prep'), 'inputs': fin.get('inputs'),
                 'labour': fin.get('labour'), 'equipment': fin.get('equipment'),
@@ -401,6 +443,109 @@ def list_assessments(plot_id):
             'created_at': _iso(a.created_at),
         })
     return jsonify({'success': True, 'assessments': out})
+
+
+@api_bp.route('/plots/<int:plot_id>/regional-check', methods=['GET'])
+def get_regional_check(plot_id):
+    plot, err = get_owned_plot(plot_id)
+    if err:
+        return err
+    return jsonify({'success': True, 'regional_check': _regional_payload(plot.id)})
+
+
+@api_bp.route('/plots/<int:plot_id>/regional-check', methods=['POST'])
+def run_regional_check(plot_id):
+    from app.models import RegionalCheck
+    from app.services import regional_check as regional_service
+
+    plot, err = _owner_write_plot(plot_id)
+    if err:
+        return err
+    soil = latest_usable_soil(plot.id)
+    if soil is None:
+        return json_error(422, 'insufficient_data', 'Add a soil profile before running the regional cross-check.')
+    ok, wait = limiter.hit(f'regional_check:{current_user.id}', current_app.config.get('REGIONAL_CHECK_PER_MINUTE', 10), 60)
+    if not ok:
+        return too_many(wait)
+    assessment = _latest_assessment(plot.id)
+    result = regional_service.cross_check(plot, soil)
+    row = RegionalCheck(
+        plot_id=plot.id, assessment_id=assessment.id if assessment else None,
+        status=result['status'], verdict=result['verdict'], source=result['source'],
+        result_json=json.dumps(result),
+    )
+    db.session.add(row)
+    db.session.commit()
+    log_action(current_user.id, 'regional_check', f'plot={plot.id} verdict={row.verdict}')
+    return jsonify({'success': True, 'regional_check': regional_service.regional_check_json(row)})
+
+
+@api_bp.route('/plots/<int:plot_id>/recommendations', methods=['GET'])
+def get_recommendations(plot_id):
+    plot, err = get_owned_plot(plot_id)
+    if err:
+        return err
+    assessment = _latest_assessment(plot.id, request.args.get('assessment_id'))
+    return jsonify({'success': True, 'recommendation': _recommendation_payload(assessment, plot)})
+
+
+@api_bp.route('/plots/<int:plot_id>/recommendations', methods=['POST'])
+def create_recommendations(plot_id):
+    from app.models import AIRecommendation
+    from app.services import spora_llm
+    from app.services.recommendations import (ai_prompt, built_in_recommendations,
+                                               build_recommendation_context, latest_recommendation,
+                                               recommendation_json)
+
+    plot, err = _owner_write_plot(plot_id)
+    if err:
+        return err
+    data = request.get_json(silent=True) or {}
+    if not isinstance(data, dict):
+        data = {}
+    assessment = _latest_assessment(plot.id, data.get('assessment_id'))
+    if assessment is None:
+        return json_error(422, 'insufficient_data', 'Run a crop assessment before requesting recommendations.')
+    refresh = data.get('refresh') is True
+    if not refresh:
+        cached = latest_recommendation(assessment.id, current_user.id)
+        if cached:
+            return jsonify({'success': True, 'recommendation': recommendation_json(cached), 'cached': True})
+
+    regional = _regional_payload(plot.id)
+    fallback_reason = None
+    ai = None
+    if spora_llm.is_enabled():
+        allowed, fallback_reason = _recommendation_ai_allowed(current_user.id)
+        if allowed:
+            context = build_recommendation_context(
+                plot, latest_usable_soil(plot.id), assessment, regional, climatesvc.get_row(plot.id))
+            try:
+                ai = spora_llm.generate(ai_prompt(assessment, regional), [], context)
+            except Exception as exc:
+                current_app.logger.warning('Recommendation AI unavailable: %s', type(exc).__name__)
+                fallback_reason = 'unavailable'
+        elif fallback_reason == 'minute':
+            fallback_reason = 'minute_limit'
+        elif fallback_reason == 'daily':
+            fallback_reason = 'daily_limit'
+    body = clean_text(ai.get('reply'), 6000) if ai else ''
+    if body:
+        source, provider = 'ai', ai.get('provider')
+    else:
+        body = built_in_recommendations(assessment, regional)
+        source, provider = 'built-in', None
+        if fallback_reason is None:
+            fallback_reason = 'unavailable'
+    row = AIRecommendation(
+        plot_id=plot.id, assessment_id=assessment.id, user_id=current_user.id,
+        body=body, source=source, provider=provider,
+    )
+    db.session.add(row)
+    db.session.commit()
+    log_action(current_user.id, 'recommendations_generated', f'plot={plot.id} assessment={assessment.id} source={source}')
+    return jsonify({'success': True, 'recommendation': recommendation_json(row),
+                    'cached': False, 'fallback_reason': fallback_reason})
 
 
 @api_bp.route('/plots/<int:plot_id>/photo', methods=['POST'])
@@ -499,7 +644,7 @@ def delete_plot(plot_id):
     from app.models.chat import ChatSession
     from app.models.enterprise import EnterprisePlan
     from app.models.sampling import ClimateData
-    from app.models import ParcelPhoto
+    from app.models import AIRecommendation, ParcelPhoto, RegionalCheck
     from app.services import parcel_photos
 
     plot, err = get_owned_plot(plot_id)
@@ -514,6 +659,9 @@ def delete_plot(plot_id):
         db.session.delete(photo)
         db.session.flush()
 
+    regional_count = RegionalCheck.query.filter_by(plot_id=plot.id).delete(synchronize_session=False)
+    recommendation_count = AIRecommendation.query.filter_by(plot_id=plot.id).delete(synchronize_session=False)
+
     # Children first (readings point at sampling points), then the parcel itself.
     removed = {
         'readings': SoilReading.query.filter_by(plot_id=plot.id).delete(synchronize_session=False),
@@ -522,6 +670,8 @@ def delete_plot(plot_id):
         'climate': ClimateData.query.filter_by(plot_id=plot.id).delete(synchronize_session=False),
         'sampling_points': SamplingPoint.query.filter_by(plot_id=plot.id).delete(synchronize_session=False),
         'photos': 1 if photo else 0,
+        'regional_checks': regional_count,
+        'recommendations': recommendation_count,
     }
     # SPORA chats stay, they just stop pointing at a parcel that no longer exists.
     ChatSession.query.filter_by(plot_id=plot.id).update({'plot_id': None}, synchronize_session=False)
@@ -545,10 +695,14 @@ def passport(plot_id):
     assessments = _recent_assessments(plot_id, limit=None)
     assessment = assessments[0] if assessments else None
     photo = _current_users_photo(plot)
+    regional = _regional_payload(plot.id)
+    recommendation = _recommendation_payload(assessment, plot)
     return jsonify({
         'passport_id': _report_number(plot),
         'report_number': _report_number(plot),
         'photo': parcel_photos.photo_json(photo) if photo else None,
+        'regional_check': regional,
+        'recommendation': recommendation,
         'app_url': _public_app_url(),
         'assessments': [{'id': a.id, 'crop': a.crop, 'suitability_class': a.suitability_class,
                          'score': a.score, 'created_at': _iso(a.created_at)} for a in assessments],
@@ -569,6 +723,7 @@ def passport(plot_id):
             'projected_revenue': assessment.projected_revenue,
             'roi_percent': assessment.roi_percent, 'payback_years': assessment.payback_years,
             'method': assessment.method,
+            'regional_check': regional, 'recommendation': recommendation,
         } if assessment else None,
     })
 
@@ -591,9 +746,12 @@ def passport_pdf(plot_id):
         photo_bytes = parcel_photos.read_bytes(photo) if photo else None
     except OSError:
         photo_bytes = None
+    regional = _regional_payload(plot.id)
+    recommendation = _recommendation_payload(assessment, plot)
     buf = build_passport_pdf(plot, soil, assessment, enterprise, climatesvc.get_row(plot.id),
                              app_url=_public_app_url(), assessments=assessments,
-                             photo=photo, photo_bytes=photo_bytes)
+                             photo=photo, photo_bytes=photo_bytes,
+                             regional_check=regional, recommendation=recommendation)
     return send_file(buf, mimetype='application/pdf', as_attachment=True,
                      download_name=f'AGRILAND_Passport_ALP-{plot.id:05d}.pdf')
 
@@ -1190,6 +1348,17 @@ def spora_remove_upload(att_id):
     db.session.delete(att)
     db.session.commit()
     return jsonify({'success': True})
+
+
+def _recommendation_ai_allowed(user_id):
+    from app.services.recommendations import ai_daily_count
+    cfg = current_app.config
+    if ai_daily_count(user_id) >= cfg.get('RECOMMENDATION_AI_DAILY_LIMIT', 20):
+        return False, 'daily'
+    ok, _wait = limiter.hit(f'recommendation_ai:{user_id}', cfg.get('RECOMMENDATION_AI_PER_MINUTE', 5), 60)
+    if not ok:
+        return False, 'minute'
+    return True, None
 
 
 def _ai_allowed(user_id):
