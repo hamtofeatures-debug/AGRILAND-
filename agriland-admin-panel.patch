@@ -1,0 +1,365 @@
+diff -ruN -x .git -x __pycache__ -x instance -x .pytest_cache -x '*.zip' -x '*.patch' -x node_modules a/README.md b/README.md
+--- a/README.md	2026-12-21 10:03:30.000000000 +0000
++++ b/README.md	2026-12-21 11:40:25.630987076 +0000
+@@ -12,7 +12,7 @@
+ 1. Google Cloud Console → **APIs & Services → Credentials → Create credentials → OAuth client ID → Web application**.
+ 2. Add your site under **Authorized JavaScript origins** (for example `http://localhost:5000` for local testing and your real `https://…` address).
+ 3. Copy the **Client ID** into `GOOGLE_CLIENT_ID`. No client secret is needed.
+-4. Set `ADMIN_EMAIL` to the Google account that should administer the app. It becomes admin the next time it signs in. More admins: `ADMIN_EMAILS=a@x.com,b@y.com`, or promote people in the Admin screen.
++4. Set `ADMIN_EMAIL` to the Google account that should administer the app. It becomes admin the next time it signs in. More admins: `ADMIN_EMAILS=a@x.com,b@y.com`. Roles cannot be changed from inside the app: only the server settings decide who is an administrator.
+ 
+ The server verifies every Google token itself (signature, expiry, audience, issuer), requires a verified email, and uses a one-time nonce so a captured token cannot be replayed. Accounts are bound to Google's permanent account id, so a different Google account using the same email is refused.
+ 
+diff -ruN -x .git -x __pycache__ -x instance -x .pytest_cache -x '*.zip' -x '*.patch' -x node_modules a/app/routes/admin.py b/app/routes/admin.py
+--- a/app/routes/admin.py	2026-12-21 10:03:30.000000000 +0000
++++ b/app/routes/admin.py	2026-12-21 11:40:12.014570415 +0000
+@@ -1,16 +1,18 @@
++from datetime import timedelta
++
+ from flask import Blueprint, jsonify, request
+ from flask_login import current_user
+ 
+ from app import db
+-from app.models.assessment import Assessment
+-from app.models.chat import ChatSession
+-from app.models.land import Plot
+-from app.models.sampling import Device
+-from app.models.soil import SoilReading
++from app.models.sampling import AuditEvent, Device
+ from app.models.user import User
+ from app.security import csrf_guard, json_error
+ from app.services.audit import log_action
++from app.utils import utcnow
+ 
++# The admin panel runs the platform: accounts, SoilScan devices and the audit log.
++# It deliberately has nothing about land mapping, soil results, crop suitability or investment figures, and it
++# has no way to change anyone's role: who is an administrator is set by the server (ADMIN_EMAIL / ADMIN_EMAILS).
+ admin_bp = Blueprint('admin', __name__)
+ 
+ 
+@@ -30,14 +32,14 @@
+ 
+ @admin_bp.route('/summary')
+ def summary():
++    since = utcnow() - timedelta(hours=24)
+     return jsonify({'success': True, 'stats': {
+         'users': User.query.count(),
+-        'admins': User.query.filter_by(role='admin').count(),
+-        'farmers': User.query.filter(User.role != 'admin').count(),
+-        'parcels': Plot.query.count(),
+-        'soil_readings': SoilReading.query.count(),
+-        'assessments': Assessment.query.count(),
+-        'spora_chats': ChatSession.query.count(),
++        'active_users': User.query.filter(db.or_(User.status.is_(None), User.status != 'Disabled')).count(),
++        'disabled_users': User.query.filter_by(status='Disabled').count(),
++        'devices': Device.query.count(),
++        'calibrated_devices': Device.query.filter_by(calibration_status='Calibrated').count(),
++        'events_24h': AuditEvent.query.filter(AuditEvent.created_at >= since).count(),
+     }})
+ 
+ 
+@@ -45,41 +47,13 @@
+ def users():
+     rows = User.query.order_by(User.created_at.desc()).limit(200).all()
+     return jsonify({'success': True, 'users': [{
+-        'id': u.id, 'name': u.name, 'email': u.email, 'role': u.role or 'user',
+-        'status': u.status or 'Active', 'phone': u.phone, 'created_at': _iso(u.created_at),
++        'id': u.id, 'name': u.name, 'email': u.email, 'status': u.status or 'Active',
++        'phone': u.phone, 'created_at': _iso(u.created_at),
+     } for u in rows]})
+ 
+ 
+-@admin_bp.route('/users/<int:user_id>/role', methods=['POST'])
+-def set_role(user_id):
+-    data = request.get_json(silent=True) or {}
+-    role = str(data.get('role') or 'user').lower()
+-    if role not in ('user', 'admin'):
+-        return json_error(400, 'invalid', 'Role must be user or admin.')
+-    user = db.get_or_404(User, user_id)
+-    if user.id == current_user.id and role != 'admin':
+-        return json_error(400, 'invalid', 'You cannot remove your own admin role.')
+-    if user.role != role:
+-        user.role = role
+-        user.bump_session()      # force re-login so cached admin UI state is dropped
+-    db.session.commit()
+-    log_action(current_user.id, 'set_role', f'user_id={user_id} role={role}')
+-    return jsonify({'success': True, 'user_id': user.id, 'role': user.role})
+-
+-
+-@admin_bp.route('/parcels')
+-def parcels():
+-    rows = Plot.query.order_by(Plot.created_at.desc()).limit(100).all()
+-    return jsonify({'success': True, 'parcels': [{
+-        'id': p.id, 'name': p.name, 'owner_name': p.owner_name, 'user_id': p.user_id,
+-        'country': p.country, 'region': p.region, 'area_ha': p.area_ha,
+-        'status': p.status, 'created_at': _iso(p.created_at),
+-    } for p in rows]})
+-
+-
+ @admin_bp.route('/audit')
+ def audit():
+-    from app.models.sampling import AuditEvent
+     rows = AuditEvent.query.order_by(AuditEvent.created_at.desc()).limit(100).all()
+     return jsonify({'success': True, 'events': [{
+         'id': e.id, 'user_id': e.user_id, 'action': e.action, 'detail': e.detail,
+diff -ruN -x .git -x __pycache__ -x instance -x .pytest_cache -x '*.zip' -x '*.patch' -x node_modules a/app/static/js/admin.js b/app/static/js/admin.js
+--- a/app/static/js/admin.js	2026-12-21 10:03:30.000000000 +0000
++++ b/app/static/js/admin.js	2026-12-21 11:40:25.630734685 +0000
+@@ -73,48 +73,34 @@
+         if (content) content.style.display = 'block';
+         if (window.AgrilandCalibration) window.AgrilandCalibration.load();
+         try {
+-            const [summary, users, parcels, audit] = await Promise.all([
++            const [summary, users, audit] = await Promise.all([
+                 getJson('/api/admin/summary'),
+                 getJson('/api/admin/users'),
+-                getJson('/api/admin/parcels'),
+                 getJson('/api/admin/audit')
+             ]);
+             clearError();
+             if (summary.success && summary.stats) {
+                 const s = summary.stats;
+-                if (el('adm-users')) el('adm-users').textContent = s.users;
+-                if (el('adm-parcels')) el('adm-parcels').textContent = s.parcels;
+-                if (el('adm-assess')) el('adm-assess').textContent = s.assessments;
+-                if (el('adm-soil')) el('adm-soil').textContent = s.soil_readings;
+-                if (el('adm-chats')) el('adm-chats').textContent = s.spora_chats;
+-                if (el('adm-farmers')) el('adm-farmers').textContent = s.farmers;
++                [['adm-users', s.users], ['adm-active', s.active_users], ['adm-disabled', s.disabled_users],
++                 ['adm-devices', s.devices], ['adm-calibrated', s.calibrated_devices], ['adm-events', s.events_24h]
++                ].forEach(function (pair) { if (el(pair[0])) el(pair[0]).textContent = pair[1]; });
+             }
+             const ubox = el('admin-users');
+             if (ubox && users.success) {
+                 const rows = (users.users || []).map(function (u) {
+-                    const role = u.role || 'user';
+                     const status = u.status || 'Active';
+-                    const nextRole = role === 'admin' ? 'user' : 'admin';
+                     const nextStatus = status === 'Disabled' ? 'Active' : 'Disabled';
+                     return '<tr>' +
+                         cell('User', '<div class="nm">' + escapeHtml(u.name) + '</div><div class="sz">' + escapeHtml(u.email) + (u.phone ? ' · ' + escapeHtml(u.phone) : '') + '</div>') +
+-                        cell('Role & status', '<span class="badge ' + (role === 'admin' ? 'bg-dark' : 'bg-secondary') + '">' + escapeHtml(role) + '</span> <span class="badge ' + (status === 'Disabled' ? 'bg-danger' : 'bg-success') + '">' + escapeHtml(status) + '</span>') +
+-                        cell('Actions', '<div class="d-flex flex-wrap gap-1">' +
+-                            '<button type="button" class="btn btn-sm btn-outline-success" data-act="role" data-id="' + u.id + '" data-role="' + nextRole + '">Make ' + nextRole + '</button>' +
+-                            '<button type="button" class="btn btn-sm btn-outline-danger" data-act="status" data-id="' + u.id + '" data-status="' + nextStatus + '">' + (nextStatus === 'Active' ? 'Enable' : 'Disable') + '</button></div>', 'actions') +
++                        cell('Status', '<span class="badge ' + (status === 'Disabled' ? 'bg-danger' : 'bg-success') + '">' + escapeHtml(status) + '</span>') +
++                        cell('Actions', '<button type="button" class="btn btn-sm btn-outline-danger" data-act="status" data-id="' + u.id + '" data-status="' + nextStatus + '">' + (nextStatus === 'Active' ? 'Enable' : 'Disable') + '</button>', 'actions') +
+                         '</tr>';
+                 }).join('');
+-                ubox.innerHTML = tableShell(['User', 'Role & status', 'Actions'], rows, 'No users');
++                ubox.innerHTML = tableShell(['User', 'Status', 'Actions'], rows, 'No accounts');
+                 ubox.querySelectorAll('button[data-act]').forEach(function (btn) {
+                     btn.addEventListener('click', async function () {
+-                        const id = btn.getAttribute('data-id');
+-                        const act = btn.getAttribute('data-act');
+                         try {
+-                            if (act === 'role') {
+-                                await postJson('/api/admin/users/' + id + '/role', { role: btn.getAttribute('data-role') });
+-                            } else if (act === 'status') {
+-                                await postJson('/api/admin/users/' + id + '/status', { status: btn.getAttribute('data-status') });
+-                            }
++                            await postJson('/api/admin/users/' + btn.getAttribute('data-id') + '/status', { status: btn.getAttribute('data-status') });
+                         } catch (err) {
+                             showError(err.message || 'The action could not be completed.');
+                         }
+@@ -122,17 +108,6 @@
+                     });
+                 });
+             }
+-            const pbox = el('admin-parcels');
+-            if (pbox && parcels.success) {
+-                const rows = (parcels.parcels || []).map(function (p) {
+-                    return '<tr>' +
+-                        cell('Parcel', '<div class="nm">' + escapeHtml(p.name) + '</div><div class="sz">' + escapeHtml(p.region || p.country || '') + '</div>') +
+-                        cell('Owner', escapeHtml(p.owner_name || '—')) +
+-                        cell('Area', p.area_ha != null ? p.area_ha.toFixed(2) + ' ha' : '—') +
+-                        '</tr>';
+-                }).join('');
+-                pbox.innerHTML = tableShell(['Parcel', 'Owner', 'Area'], rows, 'No parcels');
+-            }
+             const abox = el('admin-audit');
+             if (abox && audit.success) {
+                 const rows = (audit.events || []).slice(0, 20).map(function (e) {
+diff -ruN -x .git -x __pycache__ -x instance -x .pytest_cache -x '*.zip' -x '*.patch' -x node_modules a/app/templates/index.html b/app/templates/index.html
+--- a/app/templates/index.html	2026-12-21 10:03:30.000000000 +0000
++++ b/app/templates/index.html	2026-12-21 11:42:27.471755908 +0000
+@@ -1149,27 +1149,26 @@
+     <section id="view-admin" class="app-view" style="display:none;">
+         <div class="section-head admin-page-head"><div><h5>Admin panel</h5><div class="text-muted small">System operations and access</div></div><span class="badge bg-dark">Staff only</span></div>
+         <div class="card card-custom p-3 mb-3" id="admin-gate">
+-            <p class="mb-2">This area is for <strong>administrators</strong> only. Farmers use Home, Map, Soil, Assess and SPORA.</p>
+-            <p class="small text-muted mb-0">Log in with an admin account to see system stats, users and all parcels.</p>
++            <p class="mb-2">This area is for <strong>administrators</strong> only.</p>
++            <p class="small text-muted mb-0">Log in with an admin account to manage accounts, SoilScan devices and the audit log.</p>
+         </div>
+         <div id="admin-content" style="display:none;">
+             <div class="alert alert-danger py-2 small" id="admin-error" style="display:none;" role="alert"></div>
+             <div class="admin-stat-grid mb-3">
+-                <div class="stat"><b id="adm-users">—</b><span>Users</span></div>
+-                <div class="stat"><b id="adm-parcels">—</b><span>Parcels</span></div>
+-                <div class="stat"><b id="adm-assess">—</b><span>Assessments</span></div>
+-                <div class="stat"><b id="adm-soil">—</b><span>Soil readings</span></div>
+-                <div class="stat"><b id="adm-chats">—</b><span>SPORA chats</span></div>
+-                <div class="stat"><b id="adm-farmers">—</b><span>Farmers</span></div>
++                <div class="stat"><b id="adm-users">—</b><span>Accounts</span></div>
++                <div class="stat"><b id="adm-active">—</b><span>Active</span></div>
++                <div class="stat"><b id="adm-disabled">—</b><span>Disabled</span></div>
++                <div class="stat"><b id="adm-devices">—</b><span>SoilScan devices</span></div>
++                <div class="stat"><b id="adm-calibrated">—</b><span>Calibrated</span></div>
++                <div class="stat"><b id="adm-events">—</b><span>Events (24 h)</span></div>
+             </div>
+             <div class="admin-dashboard-grid">
+                 <div class="admin-main-column">
+-                    <div class="section-head"><h5>Users</h5><span class="text-muted small">Accounts &amp; access</span></div>
++                    <div class="section-head"><h5>Accounts</h5><span class="text-muted small">Enable or disable access</span></div>
++                    <p class="small text-muted mb-2">Who is an administrator is set on the server (<code>ADMIN_EMAIL</code>), not in this screen.</p>
+                     <div id="admin-users" class="mb-3"></div>
+                 </div>
+                 <div class="admin-side-column">
+-                    <div class="section-head"><h5>Recent parcels</h5><span class="text-muted small">Latest mappings</span></div>
+-                    <div id="admin-parcels" class="mb-3"></div>
+                     <div class="section-head"><h5>Audit log</h5><span class="text-muted small">Recent activity</span></div>
+                     <div id="admin-audit" class="mb-3 small"></div>
+                 </div>
+diff -ruN -x .git -x __pycache__ -x instance -x .pytest_cache -x '*.zip' -x '*.patch' -x node_modules a/tests/test_admin_panel.py b/tests/test_admin_panel.py
+--- a/tests/test_admin_panel.py	1970-01-01 00:00:00.000000000 +0000
++++ b/tests/test_admin_panel.py	2026-12-21 11:41:32.945441276 +0000
+@@ -0,0 +1,97 @@
++"""The admin panel runs the platform (accounts, SoilScan devices, audit log). It has nothing to do with land mapping,
++soil results, crop suitability or investment, and nobody can be given or stripped of a role from inside the app."""
++import os
++import re
++
++from app import db
++from app.models.sampling import Device
++
++ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
++
++
++def read(*parts):
++    with open(os.path.join(ROOT, *parts), encoding='utf-8') as fh:
++        return fh.read()
++
++
++def uid(client):
++    return client.get('/api/auth/me').get_json()['user']['id']
++
++
++# ------------------------------------------------------------------ no roles in the admin section
++def test_nobody_can_be_given_or_stripped_of_a_role_from_the_app(alice, admin):
++    target = uid(alice)
++    for role in ('admin', 'user'):
++        r = admin.post(f'/api/admin/users/{target}/role', {'role': role})
++        assert r.status_code in (404, 405), r.status_code
++    assert alice.get('/api/admin/users').status_code == 403                       # still a farmer
++    assert alice.get('/api/auth/me').get_json()['user']['is_admin'] is False
++
++
++def test_the_account_list_does_not_show_roles(alice, bob, admin):
++    users = admin.get('/api/admin/users').get_json()['users']
++    assert len(users) == 3
++    assert all(set(u) == {'id', 'name', 'email', 'status', 'phone', 'created_at'} for u in users)
++
++
++def test_the_only_way_to_become_an_admin_is_the_server_setting(make_client):
++    c = make_client()
++    assert c.google_login('stranger@test.local').get_json()['user']['is_admin'] is False
++    assert make_client().google_login('admin@test.local').get_json()['user']['is_admin'] is True     # ADMIN_EMAILS
++
++
++# ------------------------------------------------------------------ no land, soil, suitability or investment
++def test_the_summary_is_about_operations_only(admin):
++    stats = admin.get('/api/admin/summary').get_json()['stats']
++    assert set(stats) == {'users', 'active_users', 'disabled_users', 'devices', 'calibrated_devices', 'events_24h'}
++
++
++def test_the_summary_numbers_are_right(app, alice, bob, admin):
++    assert alice.post('/api/devices', {'device_code': 'SCAN-0001'}).status_code == 200
++    assert bob.post('/api/devices', {'device_code': 'SCAN-0002'}).status_code == 200
++    with app.app_context():
++        Device.query.filter_by(device_code='SCAN-0001').first().calibration_status = 'Calibrated'
++        db.session.commit()
++    before = admin.get('/api/admin/summary').get_json()['stats']
++    assert before['users'] == 3 and before['active_users'] == 3 and before['disabled_users'] == 0
++    assert before['devices'] == 2 and before['calibrated_devices'] == 1
++    assert admin.post(f'/api/admin/users/{uid(bob)}/status', {'status': 'Disabled'}).status_code == 200
++    after = admin.get('/api/admin/summary').get_json()['stats']
++    assert after['active_users'] == 2 and after['disabled_users'] == 1
++    assert after['events_24h'] >= 1                                              # the disabling was written to the audit log
++
++
++def test_the_admin_api_has_no_land_endpoints(alice, admin):
++    for url in ('/api/admin/parcels', '/api/admin/plots', '/api/admin/assessments', '/api/admin/soil-readings',
++                '/api/admin/investments'):
++        assert admin.get(url).status_code == 404, url
++
++
++def test_the_admin_screen_and_script_show_no_land_or_role_information(app):
++    html = app.test_client().get('/').get_data(as_text=True)
++    section = html[html.index('<section id="view-admin"'):html.index('</section>', html.index('<section id="view-admin"'))]
++    script = read('app', 'static', 'js', 'admin.js')
++    for text in (section, script):
++        for forbidden in ('parcel', 'Parcel', 'assess', 'Assess', 'soil', 'Soil readings', 'Farmers', 'SPORA chats',
++                          'invest', 'Make admin', 'Make user', '/role', 'data-role'):
++            assert forbidden not in text.replace('SoilScan', ''), forbidden
++    assert re.findall(r'id="(adm-[a-z]+)"', section) == [
++        'adm-users', 'adm-active', 'adm-disabled', 'adm-devices', 'adm-calibrated', 'adm-events']
++
++
++# ------------------------------------------------------------------ what an admin can still do, and who cannot
++def test_admins_still_enable_and_disable_accounts(alice, admin):
++    target = uid(alice)
++    assert admin.post(f'/api/admin/users/{target}/status', {'status': 'Disabled'}).status_code == 200
++    assert alice.get('/api/plots').status_code == 401                              # signed out at once
++    assert admin.post(f'/api/admin/users/{target}/status', {'status': 'Active'}).status_code == 200
++    assert admin.post(f'/api/admin/users/{target}/status', {'status': 'Banana'}).status_code == 400
++    assert any(e['action'] == 'set_status' for e in admin.get('/api/admin/audit').get_json()['events'])
++
++
++def test_every_admin_route_is_closed_to_farmers_and_visitors(alice, make_client):
++    stranger = make_client()
++    for url in ('/api/admin/summary', '/api/admin/users', '/api/admin/audit', '/api/admin/devices'):
++        assert alice.get(url).status_code == 403, url
++        assert stranger.get(url).status_code == 401, url
++    assert alice.post(f'/api/admin/users/{uid(alice)}/status', {'status': 'Disabled'}).status_code == 403
+diff -ruN -x .git -x __pycache__ -x instance -x .pytest_cache -x '*.zip' -x '*.patch' -x node_modules a/tests/test_auth.py b/tests/test_auth.py
+--- a/tests/test_auth.py	2026-12-21 10:03:30.000000000 +0000
++++ b/tests/test_auth.py	2026-12-21 11:41:20.204644597 +0000
+@@ -160,9 +160,8 @@
+     assert alice.get('/api/admin/calibration/devices').status_code == 403
+ 
+ 
+-def test_admin_cannot_demote_or_disable_self(admin):
++def test_admin_cannot_disable_self(admin):
+     uid = me(admin)['user']['id']
+-    assert admin.post(f'/api/admin/users/{uid}/role', {'role': 'user'}).status_code == 400
+     assert admin.post(f'/api/admin/users/{uid}/status', {'status': 'Disabled'}).status_code == 400
+ 
+ 
+@@ -201,14 +200,3 @@
+         SQLALCHEMY_DATABASE_URI = 'sqlite:///' + str(tmp_path / 'p.db')
+     with pytest.raises(RuntimeError):
+         create_app(Prod)
+-
+-
+-def test_role_change_kicks_user_out(make_client, alice, admin):
+-    uid = me(alice)['user']['id']
+-    assert admin.post(f'/api/admin/users/{uid}/role', {'role': 'admin'}).status_code == 200
+-    assert alice.get('/api/plots').status_code == 401
+-    promoted = make_client()
+-    assert promoted.google_login('alice@test.local').status_code == 200
+-    assert me(promoted)['user']['is_admin'] is True
+-    assert admin.post(f'/api/admin/users/{uid}/role', {'role': 'user'}).status_code == 200
+-    assert promoted.get('/api/plots').status_code == 401
+diff -ruN -x .git -x __pycache__ -x instance -x .pytest_cache -x '*.zip' -x '*.patch' -x node_modules a/tests/test_ownership.py b/tests/test_ownership.py
+--- a/tests/test_ownership.py	2026-12-21 10:03:30.000000000 +0000
++++ b/tests/test_ownership.py	2026-12-21 11:41:20.204915725 +0000
+@@ -73,7 +73,7 @@
+ def test_admin_can_see_everything(alice, admin):
+     pid = make_plot(alice)
+     assert admin.get(f'/api/plots/{pid}').status_code == 200
+-    assert len(admin.get('/api/admin/parcels').get_json()['parcels']) == 1
++    assert admin.get('/api/admin/parcels').status_code == 404        # the admin panel no longer lists land
+ 
+ 
+ def test_legacy_ownerless_plot_hidden_from_farmers(app, alice, admin):
