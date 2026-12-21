@@ -17,14 +17,8 @@
             '</tr></thead><tbody>' + rows + '</tbody></table></div>';
     }
 
-    const state = { route: 'overview', stats: {}, users: [], devices: [], audit: [], me: null, charts: {} };
-    const ROUTES = {
-        overview: ['Admin Overview', 'System operations, accounts, SoilScan device trust, and audit log'],
-        users: ['Accounts', 'Enable or disable access. Admin roles are set on the server.'],
-        devices: ['SoilScan Devices', 'Fleet hardware, ownership and calibration state'],
-        calibration: ['Calibration Wizard', 'Standards, correction commands, CALGET echo and certificate'],
-        audit: ['Audit Log', 'Every platform operation, newest first']
-    };
+    const state = { route: 'home', stats: {}, users: [], devices: [], audit: [], me: null, charts: {} };
+    const ROUTES = ['overview', 'users', 'devices', 'calibration', 'audit'];
 
     async function me() {
         try {
@@ -74,16 +68,12 @@
     }
 
     function setRoute(route) {
-        if (!ROUTES[route]) route = 'overview';
+        if (route !== 'home' && !ROUTES.includes(route)) route = 'home';
         state.route = route;
+        el('admin-home').style.display = route === 'home' ? '' : 'none';
         document.querySelectorAll('.admin-subview').forEach(function (view) {
             view.style.display = view.id === 'admin-view-' + route ? '' : 'none';
         });
-        document.querySelectorAll('[data-admin-route]').forEach(function (btn) {
-            btn.classList.toggle('active', btn.getAttribute('data-admin-route') === route);
-        });
-        el('admin-page-title').textContent = ROUTES[route][0];
-        el('admin-page-subtitle').textContent = ROUTES[route][1];
         if (route === 'overview') renderCharts();
         if (route === 'calibration' && window.AgrilandCalibration) {
             try { window.AgrilandCalibration.load(); } catch (e) { showError('Could not load the calibration wizard.'); }
@@ -129,13 +119,6 @@
             const node = el(pair[0]);
             if (node) node.textContent = pair[1] == null ? 0 : pair[1];
         });
-        const navUsers = el('admin-nav-users'); if (navUsers) navUsers.textContent = state.users.length;
-        const navDevices = el('admin-nav-devices'); if (navDevices) navDevices.textContent = state.devices.length;
-        const navAudit = el('admin-nav-audit'); if (navAudit) navAudit.textContent = state.audit.length;
-        if (state.me) {
-            el('admin-identity-name').textContent = state.me.name || '';
-            el('admin-identity-email').textContent = state.me.email || '';
-        }
         renderOverviewAudit();
         renderUsers();
         renderDevices();
@@ -407,7 +390,6 @@
             downloadCsv('agriland-audit.csv', ['ID', 'Timestamp', 'User ID', 'Action', 'Details'],
                 state.audit.map(function (e) { return [e.id, e.created_at, e.user_id, e.action, e.detail]; }));
         });
-        el('btn-quick-register').addEventListener('click', openRegisterModal);
         el('btn-devices-add').addEventListener('click', openRegisterModal);
         el('close-modal-btn').addEventListener('click', closeRegisterModal);
         el('cancel-modal-btn').addEventListener('click', closeRegisterModal);
