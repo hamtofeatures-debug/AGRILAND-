@@ -85,6 +85,8 @@
     if (user && window.AgrilandOffline) AgrilandOffline.init(user.id);
     restoreDevice();
     if (window.AgrilandMap && window.AgrilandMap.loadPlotsList) window.AgrilandMap.loadPlotsList();
+    // Admins land on the admin dashboard as their main screen; everyone else on Home.
+    if (window.AgrilandShowView) window.AgrilandShowView(user && user.is_admin ? 'admin' : 'home');
   }
 
   function showAuth(msg) {
@@ -122,7 +124,6 @@
         return prepareGoogle();            // the nonce is single-use: get a fresh one
       }
       showApp(data.user);
-      if (window.AgrilandShowView) window.AgrilandShowView('home');
       if (window.AgrilandUpdateStepper) window.AgrilandUpdateStepper();
     } catch (e) {
       setError('Network error. Check your connection and try again.');
