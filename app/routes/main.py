@@ -29,7 +29,8 @@ def build_version():
     """One token that changes whenever any shell asset changes (used by the service worker)."""
     names = ['css/agriland.css', 'css/spora-overlay.css', 'css/settings.css', 'css/style.css', 'js/theme.js', 'js/settings.js', 'js/soilscan.js', 'js/boot.js', 'js/safe-dom.js',
              'js/auth-gate.js', 'js/map.js', 'js/spora.js', 'js/nav.js', 'js/admin.js', 'js/extras.js', 'js/flow.js',
-             'js/offline.js', 'js/devices.js', 'js/soilscan_link.js', 'js/calibration-admin.js', 'manifest.json']
+             'js/offline.js', 'js/devices.js', 'js/soilscan_link.js', 'js/calibration-admin.js', 'manifest.json',
+             'vendor/chartjs/chart.umd.min.js']
     joined = ''.join(asset_version(n) for n in names) + asset_version('sw.js')
     return hashlib.md5(joined.encode()).hexdigest()[:10]
 

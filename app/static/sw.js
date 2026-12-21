@@ -44,6 +44,7 @@ const SHELL_URLS = [
     '/static/vendor/leaflet/leaflet.css',
     '/static/vendor/leaflet/leaflet.js',
     '/static/vendor/qrcode/qrcode.js',
+    '/static/vendor/chartjs/chart.umd.min.js',
     '/static/vendor/fontawesome/css/all.min.css',
     '/static/vendor/fontawesome/webfonts/fa-solid-900.woff2',
     '/static/vendor/fontawesome/webfonts/fa-regular-400.woff2',

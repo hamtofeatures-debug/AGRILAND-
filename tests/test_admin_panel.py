@@ -95,3 +95,45 @@ def test_every_admin_route_is_closed_to_farmers_and_visitors(alice, make_client)
         assert alice.get(url).status_code == 403, url
         assert stranger.get(url).status_code == 401, url
     assert alice.post(f'/api/admin/users/{uid(alice)}/status', {'status': 'Disabled'}).status_code == 403
+
+
+# ------------------------------------------------------------------ device fleet administration
+def test_the_device_list_has_fleet_details(alice, admin):
+    alice.post('/api/devices', {'device_code': 'SCAN-1001', 'label': 'Field unit'})
+    devices = admin.get('/api/admin/devices').get_json()['devices']
+    assert len(devices) == 1
+    d = devices[0]
+    for key in ('owner_email', 'state', 'key_prefix', 'firmware_version', 'last_seen', 'valid_until', 'days_left'):
+        assert key in d
+    assert d['owner_email'] == 'alice@test.local'
+    assert d['state'] == 'Not calibrated'
+
+
+def test_admin_can_register_a_device(alice, admin):
+    r = admin.post('/api/admin/devices', {'device_code': 'scan-2002', 'label': 'New unit',
+                                          'owner_id': uid(alice), 'firmware_version': '2.4.1'})
+    assert r.status_code == 200, r.get_json()
+    body = r.get_json()['device']
+    assert body['device_code'] == 'SCAN-2002'
+    assert body['owner_email'] == 'alice@test.local'
+    assert body['api_key'].startswith('agl_')          # plain key shown exactly once
+    listed = admin.get('/api/admin/devices').get_json()['devices']
+    assert 'api_key' not in listed[0]
+    assert admin.post('/api/admin/devices', {'device_code': 'SCAN-2002'}).status_code == 409
+    assert admin.post('/api/admin/devices', {'device_code': 'x'}).status_code == 400
+    assert admin.post('/api/admin/devices', {'device_code': 'SCAN-2003', 'owner_id': 99999}).status_code == 400
+
+
+def test_admin_can_retire_and_reactivate_a_device(alice, admin):
+    device_id = alice.post('/api/devices', {'device_code': 'SCAN-3003'}).get_json()['id']
+    assert admin.post(f'/api/admin/devices/{device_id}/status', {'status': 'Retired'}).status_code == 200
+    d = admin.get('/api/admin/devices').get_json()['devices'][0]
+    assert d['status'] == 'Retired'
+    assert admin.post(f'/api/admin/devices/{device_id}/status', {'status': 'Active'}).status_code == 200
+    assert admin.post(f'/api/admin/devices/{device_id}/status', {'status': 'Broken'}).status_code == 400
+    assert alice.post(f'/api/admin/devices/{device_id}/status', {'status': 'Retired'}).status_code == 403
+    assert any(e['action'] == 'device_status' for e in admin.get('/api/admin/audit').get_json()['events'])
+
+
+def test_register_and_retire_are_closed_to_farmers(alice):
+    assert alice.post('/api/admin/devices', {'device_code': 'SCAN-4004'}).status_code == 403
