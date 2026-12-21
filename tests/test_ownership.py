@@ -86,3 +86,53 @@ def test_legacy_ownerless_plot_hidden_from_farmers(app, alice, admin):
         pid = p.id
     assert alice.get(f'/api/plots/{pid}').status_code == 404
     assert admin.get(f'/api/plots/{pid}').status_code == 200
+
+
+def test_admin_cannot_write_to_farmers_parcel(alice, admin):
+    pid = make_plot(alice)
+    assert admin.post(f'/api/plots/{pid}/soil', GOOD_SOIL).status_code == 404
+    assert admin.post(f'/api/plots/{pid}/assess', {'crop': 'Maize'}).status_code == 404
+    assert admin.post(f'/api/plots/{pid}/enterprise', {}).status_code == 404
+    assert admin.post(f'/api/plots/{pid}/sampling-points/plan', {'count': 5}).status_code == 404
+    assert admin.post(f'/api/plots/{pid}/climate', {'avg_temp_c': 20}).status_code == 404
+    assert admin.post(f'/api/plots/{pid}/climate/auto', {}).status_code == 404
+    assert admin.get(f'/api/plots/{pid}/climate').status_code == 404
+
+
+def test_admin_cannot_delete_parcels(alice, admin, app):
+    from app import db
+    from app.models.land import Plot
+    pid = make_plot(alice, 'Alice farm')
+    assert admin.c.delete(f'/api/plots/{pid}', headers={'X-CSRFToken': admin.token()}).status_code == 403
+    with app.app_context():
+        legacy = Plot(name='Legacy', area_ha=1)
+        db.session.add(legacy)
+        db.session.commit()
+        legacy_id = legacy.id
+    assert admin.get(f'/api/plots/{legacy_id}').status_code == 200
+    assert admin.c.delete(f'/api/plots/{legacy_id}', headers={'X-CSRFToken': admin.token()}).status_code == 403
+    with app.app_context():
+        assert db.session.get(Plot, pid) is not None
+        assert db.session.get(Plot, legacy_id) is not None
+
+
+def test_admin_personal_lists_are_scoped_to_the_admin(alice, admin):
+    pid = make_plot(alice, 'Secret farm name')
+    alice.post(f'/api/plots/{pid}/soil', GOOD_SOIL)
+    alice.post(f'/api/plots/{pid}/assess', {'crop': 'Maize', 'currency': 'UGX'})
+    alice.post('/api/devices', {'device_code': 'SCAN-7701'})
+    assert admin.get('/api/plots').get_json() == []
+    assert admin.get('/api/reports').get_json()['reports'] == []
+    assert admin.get('/api/devices').get_json()['devices'] == []
+    assert 'Secret farm name' not in admin.get('/api/alerts').get_data(as_text=True)
+
+
+def test_admin_cannot_act_on_farmers_devices(alice, admin):
+    device_id = alice.post('/api/devices', {'device_code': 'SCAN-7702'}).get_json()['id']
+    assert admin.post(f'/api/devices/{device_id}/disarm', {}).status_code == 404
+    assert admin.post(f'/api/devices/{device_id}/rotate-key', {}).status_code == 404
+    assert admin.post(f'/api/devices/{device_id}/arm', {}).status_code == 404
+    own_pid = make_plot(admin, 'Admin farm')
+    r = admin.post(f'/api/plots/{own_pid}/soil', {
+        **GOOD_SOIL, 'measurement_mode': 'Direct Probe', 'device_id': 'SCAN-7702'})
+    assert r.status_code == 400 and r.get_json()['error'] == 'device_required'
