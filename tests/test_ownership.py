@@ -73,7 +73,7 @@ def test_devices_are_scoped_and_unique(alice, bob):
 def test_admin_can_see_everything(alice, admin):
     pid = make_plot(alice)
     assert admin.get(f'/api/plots/{pid}').status_code == 200
-    assert len(admin.get('/api/admin/parcels').get_json()['parcels']) == 1
+    assert admin.get('/api/admin/parcels').status_code == 404        # the admin panel no longer lists land
 
 
 def test_legacy_ownerless_plot_hidden_from_farmers(app, alice, admin):
