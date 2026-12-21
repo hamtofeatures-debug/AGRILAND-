@@ -73,65 +73,40 @@
         if (content) content.style.display = 'block';
         if (window.AgrilandCalibration) window.AgrilandCalibration.load();
         try {
-            const [summary, users, parcels, audit] = await Promise.all([
+            const [summary, users, audit] = await Promise.all([
                 getJson('/api/admin/summary'),
                 getJson('/api/admin/users'),
-                getJson('/api/admin/parcels'),
                 getJson('/api/admin/audit')
             ]);
             clearError();
             if (summary.success && summary.stats) {
                 const s = summary.stats;
-                if (el('adm-users')) el('adm-users').textContent = s.users;
-                if (el('adm-parcels')) el('adm-parcels').textContent = s.parcels;
-                if (el('adm-assess')) el('adm-assess').textContent = s.assessments;
-                if (el('adm-soil')) el('adm-soil').textContent = s.soil_readings;
-                if (el('adm-chats')) el('adm-chats').textContent = s.spora_chats;
-                if (el('adm-farmers')) el('adm-farmers').textContent = s.farmers;
+                [['adm-users', s.users], ['adm-active', s.active_users], ['adm-disabled', s.disabled_users],
+                 ['adm-devices', s.devices], ['adm-calibrated', s.calibrated_devices], ['adm-events', s.events_24h]
+                ].forEach(function (pair) { if (el(pair[0])) el(pair[0]).textContent = pair[1]; });
             }
             const ubox = el('admin-users');
             if (ubox && users.success) {
                 const rows = (users.users || []).map(function (u) {
-                    const role = u.role || 'user';
                     const status = u.status || 'Active';
-                    const nextRole = role === 'admin' ? 'user' : 'admin';
                     const nextStatus = status === 'Disabled' ? 'Active' : 'Disabled';
                     return '<tr>' +
                         cell('User', '<div class="nm">' + escapeHtml(u.name) + '</div><div class="sz">' + escapeHtml(u.email) + (u.phone ? ' · ' + escapeHtml(u.phone) : '') + '</div>') +
-                        cell('Role & status', '<span class="badge ' + (role === 'admin' ? 'bg-dark' : 'bg-secondary') + '">' + escapeHtml(role) + '</span> <span class="badge ' + (status === 'Disabled' ? 'bg-danger' : 'bg-success') + '">' + escapeHtml(status) + '</span>') +
-                        cell('Actions', '<div class="d-flex flex-wrap gap-1">' +
-                            '<button type="button" class="btn btn-sm btn-outline-success" data-act="role" data-id="' + u.id + '" data-role="' + nextRole + '">Make ' + nextRole + '</button>' +
-                            '<button type="button" class="btn btn-sm btn-outline-danger" data-act="status" data-id="' + u.id + '" data-status="' + nextStatus + '">' + (nextStatus === 'Active' ? 'Enable' : 'Disable') + '</button></div>', 'actions') +
+                        cell('Status', '<span class="badge ' + (status === 'Disabled' ? 'bg-danger' : 'bg-success') + '">' + escapeHtml(status) + '</span>') +
+                        cell('Actions', '<button type="button" class="btn btn-sm btn-outline-danger" data-act="status" data-id="' + u.id + '" data-status="' + nextStatus + '">' + (nextStatus === 'Active' ? 'Enable' : 'Disable') + '</button>', 'actions') +
                         '</tr>';
                 }).join('');
-                ubox.innerHTML = tableShell(['User', 'Role & status', 'Actions'], rows, 'No users');
+                ubox.innerHTML = tableShell(['User', 'Status', 'Actions'], rows, 'No accounts');
                 ubox.querySelectorAll('button[data-act]').forEach(function (btn) {
                     btn.addEventListener('click', async function () {
-                        const id = btn.getAttribute('data-id');
-                        const act = btn.getAttribute('data-act');
                         try {
-                            if (act === 'role') {
-                                await postJson('/api/admin/users/' + id + '/role', { role: btn.getAttribute('data-role') });
-                            } else if (act === 'status') {
-                                await postJson('/api/admin/users/' + id + '/status', { status: btn.getAttribute('data-status') });
-                            }
+                            await postJson('/api/admin/users/' + btn.getAttribute('data-id') + '/status', { status: btn.getAttribute('data-status') });
                         } catch (err) {
                             showError(err.message || 'The action could not be completed.');
                         }
                         loadAdminPanel();
                     });
                 });
-            }
-            const pbox = el('admin-parcels');
-            if (pbox && parcels.success) {
-                const rows = (parcels.parcels || []).map(function (p) {
-                    return '<tr>' +
-                        cell('Parcel', '<div class="nm">' + escapeHtml(p.name) + '</div><div class="sz">' + escapeHtml(p.region || p.country || '') + '</div>') +
-                        cell('Owner', escapeHtml(p.owner_name || '—')) +
-                        cell('Area', p.area_ha != null ? p.area_ha.toFixed(2) + ' ha' : '—') +
-                        '</tr>';
-                }).join('');
-                pbox.innerHTML = tableShell(['Parcel', 'Owner', 'Area'], rows, 'No parcels');
             }
             const abox = el('admin-audit');
             if (abox && audit.success) {

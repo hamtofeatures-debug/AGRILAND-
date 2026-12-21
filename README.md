@@ -12,7 +12,7 @@ There are **no passwords** in AGRILAND. People create their account and log in w
 1. Google Cloud Console → **APIs & Services → Credentials → Create credentials → OAuth client ID → Web application**.
 2. Add your site under **Authorized JavaScript origins** (for example `http://localhost:5000` for local testing and your real `https://…` address).
 3. Copy the **Client ID** into `GOOGLE_CLIENT_ID`. No client secret is needed.
-4. Set `ADMIN_EMAIL` to the Google account that should administer the app. It becomes admin the next time it signs in. More admins: `ADMIN_EMAILS=a@x.com,b@y.com`, or promote people in the Admin screen.
+4. Set `ADMIN_EMAIL` to the Google account that should administer the app. It becomes admin the next time it signs in. More admins: `ADMIN_EMAILS=a@x.com,b@y.com`. Roles cannot be changed from inside the app: only the server settings decide who is an administrator.
 
 The server verifies every Google token itself (signature, expiry, audience, issuer), requires a verified email, and uses a one-time nonce so a captured token cannot be replayed. Accounts are bound to Google's permanent account id, so a different Google account using the same email is refused.
 

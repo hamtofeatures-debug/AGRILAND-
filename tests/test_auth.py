@@ -160,9 +160,8 @@ def test_admin_routes_blocked_for_farmers(alice, make_client):
     assert alice.get('/api/admin/calibration/devices').status_code == 403
 
 
-def test_admin_cannot_demote_or_disable_self(admin):
+def test_admin_cannot_disable_self(admin):
     uid = me(admin)['user']['id']
-    assert admin.post(f'/api/admin/users/{uid}/role', {'role': 'user'}).status_code == 400
     assert admin.post(f'/api/admin/users/{uid}/status', {'status': 'Disabled'}).status_code == 400
 
 
@@ -201,14 +200,3 @@ def test_production_refuses_to_start_without_google_client_id(tmp_path):
         SQLALCHEMY_DATABASE_URI = 'sqlite:///' + str(tmp_path / 'p.db')
     with pytest.raises(RuntimeError):
         create_app(Prod)
-
-
-def test_role_change_kicks_user_out(make_client, alice, admin):
-    uid = me(alice)['user']['id']
-    assert admin.post(f'/api/admin/users/{uid}/role', {'role': 'admin'}).status_code == 200
-    assert alice.get('/api/plots').status_code == 401
-    promoted = make_client()
-    assert promoted.google_login('alice@test.local').status_code == 200
-    assert me(promoted)['user']['is_admin'] is True
-    assert admin.post(f'/api/admin/users/{uid}/role', {'role': 'user'}).status_code == 200
-    assert promoted.get('/api/plots').status_code == 401

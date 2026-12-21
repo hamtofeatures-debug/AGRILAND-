@@ -1149,27 +1149,26 @@ const char* DEVICE_KEY    = "agl_PASTE_YOUR_KEY_HERE";
     <section id="view-admin" class="app-view" style="display:none;">
         <div class="section-head admin-page-head"><div><h5>Admin panel</h5><div class="text-muted small">System operations and access</div></div><span class="badge bg-dark">Staff only</span></div>
         <div class="card card-custom p-3 mb-3" id="admin-gate">
-            <p class="mb-2">This area is for <strong>administrators</strong> only. Farmers use Home, Map, Soil, Assess and SPORA.</p>
-            <p class="small text-muted mb-0">Log in with an admin account to see system stats, users and all parcels.</p>
+            <p class="mb-2">This area is for <strong>administrators</strong> only.</p>
+            <p class="small text-muted mb-0">Log in with an admin account to manage accounts, SoilScan devices and the audit log.</p>
         </div>
         <div id="admin-content" style="display:none;">
             <div class="alert alert-danger py-2 small" id="admin-error" style="display:none;" role="alert"></div>
             <div class="admin-stat-grid mb-3">
-                <div class="stat"><b id="adm-users">—</b><span>Users</span></div>
-                <div class="stat"><b id="adm-parcels">—</b><span>Parcels</span></div>
-                <div class="stat"><b id="adm-assess">—</b><span>Assessments</span></div>
-                <div class="stat"><b id="adm-soil">—</b><span>Soil readings</span></div>
-                <div class="stat"><b id="adm-chats">—</b><span>SPORA chats</span></div>
-                <div class="stat"><b id="adm-farmers">—</b><span>Farmers</span></div>
+                <div class="stat"><b id="adm-users">—</b><span>Accounts</span></div>
+                <div class="stat"><b id="adm-active">—</b><span>Active</span></div>
+                <div class="stat"><b id="adm-disabled">—</b><span>Disabled</span></div>
+                <div class="stat"><b id="adm-devices">—</b><span>SoilScan devices</span></div>
+                <div class="stat"><b id="adm-calibrated">—</b><span>Calibrated</span></div>
+                <div class="stat"><b id="adm-events">—</b><span>Events (24 h)</span></div>
             </div>
             <div class="admin-dashboard-grid">
                 <div class="admin-main-column">
-                    <div class="section-head"><h5>Users</h5><span class="text-muted small">Accounts &amp; access</span></div>
+                    <div class="section-head"><h5>Accounts</h5><span class="text-muted small">Enable or disable access</span></div>
+                    <p class="small text-muted mb-2">Who is an administrator is set on the server (<code>ADMIN_EMAIL</code>), not in this screen.</p>
                     <div id="admin-users" class="mb-3"></div>
                 </div>
                 <div class="admin-side-column">
-                    <div class="section-head"><h5>Recent parcels</h5><span class="text-muted small">Latest mappings</span></div>
-                    <div id="admin-parcels" class="mb-3"></div>
                     <div class="section-head"><h5>Audit log</h5><span class="text-muted small">Recent activity</span></div>
                     <div id="admin-audit" class="mb-3 small"></div>
                 </div>
