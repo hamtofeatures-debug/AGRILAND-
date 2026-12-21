@@ -1147,7 +1147,6 @@ const char* DEVICE_KEY    = "agl_PASTE_YOUR_KEY_HERE";
     </section>
 
     <section id="view-admin" class="app-view" style="display:none;">
-        <div class="section-head admin-page-head"><div><h5>Admin panel</h5><div class="text-muted small">System operations and access</div></div><span class="badge bg-dark">Staff only</span></div>
         <div class="card card-custom p-3 mb-3" id="admin-gate">
             <p class="mb-2">This area is for <strong>administrators</strong> only.</p>
             <p class="small text-muted mb-0">Log in with an admin account to manage accounts, SoilScan devices and the audit log.</p>
@@ -1155,127 +1154,116 @@ const char* DEVICE_KEY    = "agl_PASTE_YOUR_KEY_HERE";
         <div id="admin-content" style="display:none;">
             <div class="alert alert-danger py-2 small" id="admin-error" style="display:none;" role="alert"></div>
             <div class="alert alert-success py-2 small" id="admin-key-alert" style="display:none;" role="status"></div>
-            <div class="admin-dash">
-                <aside class="admin-side-nav">
-                    <div class="admin-side-brand"><i class="fa-solid fa-leaf"></i> AGRILAND<span>Admin Operations</span></div>
-                    <nav class="admin-nav" aria-label="Admin navigation">
-                        <button type="button" class="admin-nav-item active" data-admin-route="overview"><i class="fa-solid fa-chart-pie"></i> Overview</button>
-                        <button type="button" class="admin-nav-item" data-admin-route="users"><i class="fa-solid fa-users"></i> Accounts <span class="admin-nav-count" id="admin-nav-users">0</span></button>
-                        <button type="button" class="admin-nav-item" data-admin-route="devices"><i class="fa-solid fa-microchip"></i> SoilScan Devices <span class="admin-nav-count" id="admin-nav-devices">0</span></button>
-                        <button type="button" class="admin-nav-item" data-admin-route="calibration"><i class="fa-solid fa-sliders"></i> Calibration Wizard</button>
-                        <button type="button" class="admin-nav-item" data-admin-route="audit"><i class="fa-solid fa-scroll"></i> Audit Log <span class="admin-nav-count" id="admin-nav-audit">0</span></button>
-                    </nav>
-                    <div class="admin-side-user">
-                        <div id="admin-identity"><b id="admin-identity-name">—</b><span id="admin-identity-email">—</span></div>
-                        <div class="admin-access-note"><i class="fa-solid fa-shield-halved"></i> Role set via ADMIN_EMAIL</div>
+            <div id="admin-home">
+                <div class="admin-tiles">
+                    <button type="button" class="admin-tile" data-admin-route="overview"><span class="admin-tile-ic"><i class="fa-solid fa-chart-pie"></i></span><span class="admin-tile-label">Overview</span></button>
+                    <button type="button" class="admin-tile" data-admin-route="users"><span class="admin-tile-ic"><i class="fa-solid fa-users"></i></span><span class="admin-tile-label">Accounts</span></button>
+                    <button type="button" class="admin-tile" data-admin-route="devices"><span class="admin-tile-ic"><i class="fa-solid fa-microchip"></i></span><span class="admin-tile-label">SoilScan Devices</span></button>
+                    <button type="button" class="admin-tile" data-admin-route="calibration"><span class="admin-tile-ic"><i class="fa-solid fa-sliders"></i></span><span class="admin-tile-label">Calibration Wizard</span></button>
+                    <button type="button" class="admin-tile" data-admin-route="audit"><span class="admin-tile-ic"><i class="fa-solid fa-scroll"></i></span><span class="admin-tile-label">Audit Log</span></button>
+                </div>
+            </div>
+            <div id="admin-view-overview" class="admin-subview" style="display:none;">
+                <div class="admin-subview-head"><button type="button" class="btn btn-sm btn-outline-secondary" data-admin-goto="home">← Dashboard</button><h2>Overview</h2></div>
+                <div class="admin-stat-grid mb-3">
+                    <div class="stat"><span class="stat-label">Accounts</span><b id="adm-users">—</b><span class="stat-sub">Total registered</span></div>
+                    <div class="stat"><span class="stat-label">Active</span><b id="adm-active">—</b><span class="stat-sub">Allowed access</span></div>
+                    <div class="stat"><span class="stat-label">Disabled</span><b id="adm-disabled">—</b><span class="stat-sub">Sessions bumped</span></div>
+                    <div class="stat"><span class="stat-label">SoilScan Devices</span><b id="adm-devices">—</b><span class="stat-sub">Fleet hardware</span></div>
+                    <div class="stat"><span class="stat-label">Calibrated</span><b id="adm-calibrated">—</b><span class="stat-sub">Valid certificates</span></div>
+                    <div class="stat"><span class="stat-label">Events (24 h)</span><b id="adm-events">—</b><span class="stat-sub">Audit log entries</span></div>
+                </div>
+                <div class="admin-dashboard-grid mb-3">
+                    <div class="admin-card">
+                        <h2 class="admin-card-title">Audit activity (last 7 days)</h2>
+                        <p class="admin-card-sub">Account toggles, calibrations and device events</p>
+                        <div class="admin-chart-box"><canvas id="chart-audit-activity"></canvas></div>
                     </div>
-                </aside>
-                <div class="admin-main">
-                    <div class="admin-topbar">
-                        <div>
-                            <h1 id="admin-page-title">Admin Overview</h1>
-                            <p id="admin-page-subtitle">System operations, accounts, SoilScan device trust, and audit log</p>
-                        </div>
-                        <button type="button" class="btn btn-success btn-sm" id="btn-quick-register"><i class="fa-solid fa-plus"></i> Register Device</button>
+                    <div class="admin-card">
+                        <h2 class="admin-card-title">Device trust status</h2>
+                        <p class="admin-card-sub">Calibration certificate breakdown</p>
+                        <div class="admin-chart-box"><canvas id="chart-device-status"></canvas></div>
                     </div>
-                    <div id="admin-view-overview" class="admin-subview">
-                        <div class="admin-stat-grid mb-3">
-                            <div class="stat"><span class="stat-label">Accounts</span><b id="adm-users">—</b><span class="stat-sub">Total registered</span></div>
-                            <div class="stat"><span class="stat-label">Active</span><b id="adm-active">—</b><span class="stat-sub">Allowed access</span></div>
-                            <div class="stat"><span class="stat-label">Disabled</span><b id="adm-disabled">—</b><span class="stat-sub">Sessions bumped</span></div>
-                            <div class="stat"><span class="stat-label">SoilScan Devices</span><b id="adm-devices">—</b><span class="stat-sub">Fleet hardware</span></div>
-                            <div class="stat"><span class="stat-label">Calibrated</span><b id="adm-calibrated">—</b><span class="stat-sub">Valid certificates</span></div>
-                            <div class="stat"><span class="stat-label">Events (24 h)</span><b id="adm-events">—</b><span class="stat-sub">Audit log entries</span></div>
+                </div>
+                <div class="admin-overview-row">
+                    <div class="admin-card">
+                        <div class="d-flex justify-content-between align-items-start">
+                            <div><h2 class="admin-card-title">Recent audit log</h2><p class="admin-card-sub">Latest platform operations</p></div>
+                            <button type="button" class="btn btn-sm btn-link" data-admin-goto="audit">View all →</button>
                         </div>
-                        <div class="admin-dashboard-grid mb-3">
-                            <div class="admin-card">
-                                <h2 class="admin-card-title">Audit activity (last 7 days)</h2>
-                                <p class="admin-card-sub">Account toggles, calibrations and device events</p>
-                                <div class="admin-chart-box"><canvas id="chart-audit-activity"></canvas></div>
-                            </div>
-                            <div class="admin-card">
-                                <h2 class="admin-card-title">Device trust status</h2>
-                                <p class="admin-card-sub">Calibration certificate breakdown</p>
-                                <div class="admin-chart-box"><canvas id="chart-device-status"></canvas></div>
-                            </div>
-                        </div>
-                        <div class="admin-overview-row">
-                            <div class="admin-card">
-                                <div class="d-flex justify-content-between align-items-start">
-                                    <div><h2 class="admin-card-title">Recent audit log</h2><p class="admin-card-sub">Latest platform operations</p></div>
-                                    <button type="button" class="btn btn-sm btn-link" data-admin-goto="audit">View all →</button>
-                                </div>
-                                <div id="overview-audit"></div>
-                            </div>
-                            <div class="admin-card admin-scope-card">
-                                <h2 class="admin-card-title">Strict admin scope</h2>
-                                <ul>
-                                    <li>No access to farmer land polygons</li>
-                                    <li>No crop suitability or laboratory results</li>
-                                    <li>No financial figures</li>
-                                    <li>Admin role locked to the server settings</li>
-                                </ul>
-                                <button type="button" class="btn btn-light btn-sm w-100" data-admin-goto="calibration"><i class="fa-solid fa-sliders"></i> Launch Calibration Wizard</button>
-                            </div>
-                        </div>
+                        <div id="overview-audit"></div>
                     </div>
-                    <div id="admin-view-users" class="admin-subview" style="display:none;">
-                        <div class="admin-card mb-3">
-                            <div class="d-flex flex-wrap gap-2 align-items-center">
-                                <input id="user-search" type="text" class="form-control" placeholder="Search name, email, or phone...">
-                                <select id="user-status-filter" class="form-select w-auto">
-                                    <option value="All">All statuses</option>
-                                    <option value="Active">Active</option>
-                                    <option value="Disabled">Disabled</option>
-                                </select>
-                                <button id="btn-export-users" type="button" class="btn btn-outline-secondary btn-sm"><i class="fa-solid fa-download"></i> Export CSV</button>
-                            </div>
-                        </div>
-                        <div class="admin-card">
-                            <div class="d-flex justify-content-between flex-wrap gap-2 mb-2 small text-muted">
-                                <span>Showing <strong id="user-showing-count">0</strong> accounts</span>
-                                <span>Disabling bumps active session tokens immediately</span>
-                            </div>
-                            <div id="users-table"></div>
-                        </div>
+                    <div class="admin-card admin-scope-card">
+                        <h2 class="admin-card-title">Strict admin scope</h2>
+                        <ul>
+                            <li>No access to farmer land polygons</li>
+                            <li>No crop suitability or laboratory results</li>
+                            <li>No financial figures</li>
+                            <li>Admin role locked to the server settings</li>
+                        </ul>
+                        <button type="button" class="btn btn-light btn-sm w-100" data-admin-goto="calibration"><i class="fa-solid fa-sliders"></i> Launch Calibration Wizard</button>
                     </div>
-                    <div id="admin-view-devices" class="admin-subview" style="display:none;">
-                        <div class="admin-card mb-3">
-                            <div class="d-flex flex-wrap gap-2 align-items-center">
-                                <input id="device-search" type="text" class="form-control" placeholder="Search code, label, or owner...">
-                                <select id="device-state-filter" class="form-select w-auto">
-                                    <option value="All">All states</option>
-                                    <option value="Calibrated">Calibrated</option>
-                                    <option value="Expires soon">Expires soon</option>
-                                    <option value="Expired">Expired</option>
-                                    <option value="Not calibrated">Not calibrated</option>
-                                    <option value="In progress">In progress</option>
-                                    <option value="Retired">Retired</option>
-                                </select>
-                                <button id="btn-devices-add" type="button" class="btn btn-success btn-sm"><i class="fa-solid fa-plus"></i> Register Device</button>
-                            </div>
-                        </div>
-                        <div id="devices-grid" class="admin-device-grid"></div>
+                </div>
+            </div>
+            <div id="admin-view-users" class="admin-subview" style="display:none;">
+                <div class="admin-subview-head"><button type="button" class="btn btn-sm btn-outline-secondary" data-admin-goto="home">← Dashboard</button><h2>Accounts</h2></div>
+                <div class="admin-card mb-3">
+                    <div class="d-flex flex-wrap gap-2 align-items-center">
+                        <input id="user-search" type="text" class="form-control" placeholder="Search name, email, or phone...">
+                        <select id="user-status-filter" class="form-select w-auto">
+                            <option value="All">All statuses</option>
+                            <option value="Active">Active</option>
+                            <option value="Disabled">Disabled</option>
+                        </select>
+                        <button id="btn-export-users" type="button" class="btn btn-outline-secondary btn-sm"><i class="fa-solid fa-download"></i> Export CSV</button>
                     </div>
-                    <div id="admin-view-calibration" class="admin-subview" style="display:none;">
-                        <div class="admin-card">
-                            <h2 class="admin-card-title">SoilScan calibration</h2>
-                            <p class="admin-card-sub">Standards, correction commands, CALGET echo and certificate — against the real device API.</p>
-                            <div id="cal-wizard"></div>
-                        </div>
+                </div>
+                <div class="admin-card">
+                    <div class="d-flex justify-content-between flex-wrap gap-2 mb-2 small text-muted">
+                        <span>Showing <strong id="user-showing-count">0</strong> accounts</span>
+                        <span>Disabling bumps active session tokens immediately</span>
                     </div>
-                    <div id="admin-view-audit" class="admin-subview" style="display:none;">
-                        <div class="admin-card mb-3">
-                            <div class="d-flex flex-wrap gap-2 align-items-center">
-                                <input id="audit-search" type="text" class="form-control" placeholder="Search action or details...">
-                                <select id="audit-action-filter" class="form-select w-auto"><option value="All">All actions</option></select>
-                                <button id="btn-export-audit" type="button" class="btn btn-outline-secondary btn-sm"><i class="fa-solid fa-download"></i> Export CSV</button>
-                            </div>
-                        </div>
-                        <div class="admin-card">
-                            <div id="audit-table"></div>
-                        </div>
+                    <div id="users-table"></div>
+                </div>
+            </div>
+            <div id="admin-view-devices" class="admin-subview" style="display:none;">
+                <div class="admin-subview-head"><button type="button" class="btn btn-sm btn-outline-secondary" data-admin-goto="home">← Dashboard</button><h2>SoilScan Devices</h2></div>
+                <div class="admin-card mb-3">
+                    <div class="d-flex flex-wrap gap-2 align-items-center">
+                        <input id="device-search" type="text" class="form-control" placeholder="Search code, label, or owner...">
+                        <select id="device-state-filter" class="form-select w-auto">
+                            <option value="All">All states</option>
+                            <option value="Calibrated">Calibrated</option>
+                            <option value="Expires soon">Expires soon</option>
+                            <option value="Expired">Expired</option>
+                            <option value="Not calibrated">Not calibrated</option>
+                            <option value="In progress">In progress</option>
+                            <option value="Retired">Retired</option>
+                        </select>
+                        <button id="btn-devices-add" type="button" class="btn btn-success btn-sm"><i class="fa-solid fa-plus"></i> Register Device</button>
                     </div>
+                </div>
+                <div id="devices-grid" class="admin-device-grid"></div>
+            </div>
+            <div id="admin-view-calibration" class="admin-subview" style="display:none;">
+                <div class="admin-subview-head"><button type="button" class="btn btn-sm btn-outline-secondary" data-admin-goto="home">← Dashboard</button><h2>Calibration Wizard</h2></div>
+                <div class="admin-card">
+                    <h2 class="admin-card-title">SoilScan calibration</h2>
+                    <p class="admin-card-sub">Standards, correction commands, CALGET echo and certificate — against the real device API.</p>
+                    <div id="cal-wizard"></div>
+                </div>
+            </div>
+            <div id="admin-view-audit" class="admin-subview" style="display:none;">
+                <div class="admin-subview-head"><button type="button" class="btn btn-sm btn-outline-secondary" data-admin-goto="home">← Dashboard</button><h2>Audit Log</h2></div>
+                <div class="admin-card mb-3">
+                    <div class="d-flex flex-wrap gap-2 align-items-center">
+                        <input id="audit-search" type="text" class="form-control" placeholder="Search action or details...">
+                        <select id="audit-action-filter" class="form-select w-auto"><option value="All">All actions</option></select>
+                        <button id="btn-export-audit" type="button" class="btn btn-outline-secondary btn-sm"><i class="fa-solid fa-download"></i> Export CSV</button>
+                    </div>
+                </div>
+                <div class="admin-card">
+                    <div id="audit-table"></div>
                 </div>
             </div>
             <div id="register-modal" class="admin-modal" style="display:none;">
