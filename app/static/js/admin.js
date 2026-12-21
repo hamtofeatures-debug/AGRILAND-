@@ -32,29 +32,54 @@
         window.AGRILAND_USER = data.user || null;
         return isAdmin;
     }
+    async function readResponse(res) {
+        let data = null;
+        try { data = await res.json(); } catch (e) { /* non-JSON error body */ }
+        if (!res.ok) {
+            throw new Error((data && data.message) || ('Request failed (' + res.status + ')'));
+        }
+        return data;
+    }
+    function getJson(url) {
+        return fetch(url).then(readResponse);
+    }
+    function postJson(url, body) {
+        return fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+            .then(readResponse);
+    }
+    function showError(text) {
+        const box = el('admin-error');
+        if (box) { box.textContent = text; box.style.display = 'block'; }
+    }
+    function clearError() {
+        const box = el('admin-error');
+        if (box) box.style.display = 'none';
+    }
+    let gateOriginalHtml = null;
+    function restoreGate(gate) {
+        if (gate && gateOriginalHtml !== null) gate.innerHTML = gateOriginalHtml;
+    }
     async function loadAdminPanel() {
         const gate = el('admin-gate');
         const content = el('admin-content');
+        if (gate && gateOriginalHtml === null) gateOriginalHtml = gate.innerHTML;
         const isAdmin = await refreshAdminVisibility();
         if (!isAdmin) {
-            if (gate) gate.style.display = 'block';
+            if (gate) { gate.style.display = 'block'; restoreGate(gate); }
             if (content) content.style.display = 'none';
             return;
         }
-        if (gate) gate.style.display = 'none';
+        if (gate) { gate.style.display = 'none'; restoreGate(gate); }
         if (content) content.style.display = 'block';
         if (window.AgrilandCalibration) window.AgrilandCalibration.load();
         try {
-            const [sumRes, usersRes, parcelsRes, auditRes] = await Promise.all([
-                fetch('/api/admin/summary'),
-                fetch('/api/admin/users'),
-                fetch('/api/admin/parcels'),
-                fetch('/api/admin/audit')
+            const [summary, users, parcels, audit] = await Promise.all([
+                getJson('/api/admin/summary'),
+                getJson('/api/admin/users'),
+                getJson('/api/admin/parcels'),
+                getJson('/api/admin/audit')
             ]);
-            const summary = await sumRes.json();
-            const users = await usersRes.json();
-            const parcels = await parcelsRes.json();
-            const audit = await auditRes.json();
+            clearError();
             if (summary.success && summary.stats) {
                 const s = summary.stats;
                 if (el('adm-users')) el('adm-users').textContent = s.users;
@@ -84,10 +109,14 @@
                     btn.addEventListener('click', async function () {
                         const id = btn.getAttribute('data-id');
                         const act = btn.getAttribute('data-act');
-                        if (act === 'role') {
-                            await fetch('/api/admin/users/' + id + '/role', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ role: btn.getAttribute('data-role') }) });
-                        } else if (act === 'status') {
-                            await fetch('/api/admin/users/' + id + '/status', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status: btn.getAttribute('data-status') }) });
+                        try {
+                            if (act === 'role') {
+                                await postJson('/api/admin/users/' + id + '/role', { role: btn.getAttribute('data-role') });
+                            } else if (act === 'status') {
+                                await postJson('/api/admin/users/' + id + '/status', { status: btn.getAttribute('data-status') });
+                            }
+                        } catch (err) {
+                            showError(err.message || 'The action could not be completed.');
                         }
                         loadAdminPanel();
                     });
@@ -114,10 +143,8 @@
                 abox.innerHTML = tableShell(['Time', 'Action', 'Details'], rows, 'No audit events yet');
             }
         } catch (e) {
-            if (gate) {
-                gate.style.display = 'block';
-                gate.innerHTML = '<p class="text-danger mb-0">Could not load admin data.</p>';
-            }
+            restoreGate(gate);
+            showError('Could not load admin data: ' + (e.message || 'unknown error'));
         }
     }
     window.AgrilandLoadAdmin = loadAdminPanel;

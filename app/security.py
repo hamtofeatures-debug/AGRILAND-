@@ -66,12 +66,10 @@ def get_owned_plot(plot_id):
 
 
 def plots_query_for_user():
-    """The current user's own plots (admins see all)."""
+    """The current user's own plots, whatever their role (admins use the admin endpoints)."""
     from app.models.land import Plot
     if not current_user.is_authenticated:
         return Plot.query.filter(Plot.id == -1)
-    if current_user.is_admin:
-        return Plot.query
     return Plot.query.filter_by(user_id=current_user.id)
 
 

@@ -59,7 +59,9 @@ def set_role(user_id):
     user = db.get_or_404(User, user_id)
     if user.id == current_user.id and role != 'admin':
         return json_error(400, 'invalid', 'You cannot remove your own admin role.')
-    user.role = role
+    if user.role != role:
+        user.role = role
+        user.bump_session()      # force re-login so cached admin UI state is dropped
     db.session.commit()
     log_action(current_user.id, 'set_role', f'user_id={user_id} role={role}')
     return jsonify({'success': True, 'user_id': user.id, 'role': user.role})

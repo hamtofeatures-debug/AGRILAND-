@@ -235,7 +235,7 @@ def save_soil(plot_id):
     device API (key + calibration certificate + GPS at the planned point) is verified automatically.
     """
     from app.models.sampling import Device
-    plot, err = get_owned_plot(plot_id)
+    plot, err = _owner_write_plot(plot_id)
     if err:
         return err
     body = request.get_json(silent=True)
@@ -254,7 +254,7 @@ def save_soil(plot_id):
     code = cleaned.pop('device_id', None)
     if code:
         device = Device.query.filter_by(device_code=code).first()
-        if device and not current_user.is_admin and device.owner_id != current_user.id:
+        if device and device.owner_id != current_user.id:
             device = None            # someone else's device: do not link it
     mode = cleaned['measurement_mode']
     if mode in ('Direct Probe', 'Prepared Solution') and not device:
@@ -329,7 +329,7 @@ def verify_soil_reading(reading_id):
 
 @api_bp.route('/plots/<int:plot_id>/assess', methods=['POST'])
 def assess(plot_id):
-    plot, err = get_owned_plot(plot_id)
+    plot, err = _owner_write_plot(plot_id)
     if err:
         return err
     data = request.get_json(silent=True) or {}
@@ -650,7 +650,7 @@ def delete_plot(plot_id):
     plot, err = get_owned_plot(plot_id)
     if err:
         return err
-    if plot.user_id is not None and plot.user_id != current_user.id:
+    if plot.user_id is None or plot.user_id != current_user.id:
         return json_error(403, 'forbidden', 'Only the owner can delete this parcel.')
 
     photo = ParcelPhoto.query.filter_by(plot_id=plot.id).first()
@@ -798,7 +798,7 @@ def get_sampling_points(plot_id):
 def plan_sampling_points(plot_id):
     from app.models.sampling import SamplingPoint
     from app.services.sampling_planner import plan_from_geojson, plan_points_from_bbox
-    plot, err = get_owned_plot(plot_id)
+    plot, err = _owner_write_plot(plot_id)
     if err:
         return err
     data = request.get_json(silent=True) or {}
@@ -833,7 +833,7 @@ def plan_sampling_points(plot_id):
 def plot_climate(plot_id):
     """GET: the parcel's climate and where it came from. POST: values typed in by the user."""
     from app.models.sampling import ClimateData
-    plot, err = get_owned_plot(plot_id)
+    plot, err = _owner_write_plot(plot_id)
     if err:
         return err
     row = climatesvc.get_row(plot.id)
@@ -875,7 +875,7 @@ def plot_climate(plot_id):
 def plot_climate_auto(plot_id):
     """Fill the climate from the parcel's location. Values typed in by the user are kept unless the
     request says overwrite=true (the app asks the user first)."""
-    plot, err = get_owned_plot(plot_id)
+    plot, err = _owner_write_plot(plot_id)
     if err:
         return err
     ok, wait = limiter.hit(f'climate:{current_user.id}', 20, 3600)
@@ -916,7 +916,7 @@ def _device_json(d, new_key=None):
 
 def _own_device(device_id):
     d = db.session.get(Device, device_id)
-    if d is None or (d.owner_id != current_user.id and not current_user.is_admin):
+    if d is None or d.owner_id != current_user.id:
         return None
     return d
 
@@ -924,7 +924,7 @@ def _own_device(device_id):
 @api_bp.route('/devices', methods=['GET', 'POST'])
 def devices():
     if request.method == 'GET':
-        q = Device.query if current_user.is_admin else Device.query.filter_by(owner_id=current_user.id)
+        q = Device.query.filter_by(owner_id=current_user.id)
         return jsonify({'success': True, 'server_url': request.host_url.rstrip('/'),
                         'require_calibration': bool(current_app.config.get('REQUIRE_CALIBRATION', True)),
                         'devices': [_device_json(d) for d in q.order_by(Device.registered_at.desc()).all()]})
@@ -1054,7 +1054,7 @@ def get_enterprise(plot_id):
 def save_enterprise(plot_id):
     from app.models.enterprise import EnterprisePlan
     from app.services.enterprise_engine import build_plan
-    plot, err = get_owned_plot(plot_id)
+    plot, err = _owner_write_plot(plot_id)
     if err:
         return err
     data = request.get_json(silent=True) or {}
