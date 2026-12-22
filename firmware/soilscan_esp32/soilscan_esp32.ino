@@ -15,6 +15,9 @@
  *   MOISTURE  -> {"cmd":"MOISTURE","ok":true,"moisture_pct":23.5}
  *   NPK       -> {"cmd":"NPK","ok":true,"nitrate_n_ppm":14,"phosphorus_ppm":9,"potassium_ppm":120}
  *   error     -> {"cmd":"NPK","ok":false,"error":"NPK module not fitted"}
+ * Button press   -> pushes {"cmd":"READING","ok":true,"ph":..,"ec_ds_m":..,"moisture_pct":..,
+ *                   "nitrate_n_ppm":..,"phosphorus_ppm":..,"potassium_ppm":..,"cal":".."} over USB
+ *                   serial and BLE, and (when Wi-Fi is configured) also posts to the server.
  *
  * Calibration (done by an admin in the app, Admin -> SoilScan Calibration):
  *   RAW PH|EC|MOISTURE|NPK        -> uncorrected reading, used to measure the standards
@@ -370,16 +373,37 @@ bool sendReading(float ph, float ec, float moisture) {
   // 201 saved, 409 = no sampling point chosen in the app, 401/403 = bad key or disabled device
   return code == 201;
 }
+#endif
+
+// ---------------------------------------------------------------- button-press scan (screenless)
+// After a button press the probe pushes one JSON line over USB serial and BLE, so a connected phone
+// shows the values and saves the reading even when the board has no display of its own.
+void pushReading(float ph, float ec, float moisture) {
+  String fields = "\"ph\":" + String(ph, 2) + ",\"ec_ds_m\":" + String(ec, 3) +
+                  ",\"moisture_pct\":" + String(moisture, 2);
+  float n, p, k;
+  if (readNpkRaw(n, p, k)) {
+    fields += ",\"nitrate_n_ppm\":" + String(n, 1) + ",\"phosphorus_ppm\":" + String(p, 1) +
+              ",\"potassium_ppm\":" + String(k, 1);
+  }
+  fields += "," + calField();
+  String line = reply("READING", fields);
+  Serial.println(line);          // USB serial to the phone
+  sendBle(line);                 // Bluetooth LE to the phone
+}
 
 void pollButton() {
   if (digitalRead(PIN_BUTTON) != LOW) return;
   delay(50);
   if (digitalRead(PIN_BUTTON) != LOW) return;
-  bool ok = sendReading(readPh(), readEc(), readMoisture());
+  float ph = readPh(), ec = readEc(), moisture = readMoisture();
+#if ENABLE_WIFI_SYNC
+  bool ok = sendReading(ph, ec, moisture);       // direct upload to the server
   (void)ok;
+#endif
+  pushReading(ph, ec, moisture);                 // live push to a connected phone
   while (digitalRead(PIN_BUTTON) == LOW) delay(10);
 }
-#endif
 
 // ---------------------------------------------------------------- main
 void setup() {
@@ -396,8 +420,6 @@ void setup() {
 void loop() {
   pollUsb();
   pollBle();
-#if ENABLE_WIFI_SYNC
   pollButton();
-#endif
   delay(10);
 }
