@@ -22,7 +22,7 @@ from app.services.geo_utils import gps_assessment, valid_fix
 from app.services.verification import auto_verify
 from app.services.suitability_engine import (CROP_REQUIREMENTS, attach_config_meta,
                                              evaluate_suitability, plain_limiting_message)
-from app.utils import utcnow
+from app.utils import parse_client_time, utcnow
 
 api_bp = Blueprint('api', __name__)
 
@@ -285,6 +285,7 @@ def save_soil(plot_id):
     if relayed and outcome['verified']:
         outcome['notes'] += f' Relayed from the SoilScan over {cleaned["connection_source"]} by the phone.'
 
+    client_ts = parse_client_time((body or {}).get('client_recorded_at'))
     reading = SoilReading(
         plot_id=plot.id, sampling_point_id=point.id if point else None, **cleaned,
         device_id=device.device_code if device else None,
@@ -294,6 +295,7 @@ def save_soil(plot_id):
         distance_to_point_m=geo['distance_m'],
         source=f'{mode} (device {device.device_code})' if device else mode,
         is_lab_verified=False,
+        **({'recorded_at': client_ts} if client_ts else {}),
     )
     db.session.add(reading)
     if point and outcome['status'] in ('Validated', 'Provisional'):

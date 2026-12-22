@@ -53,3 +53,12 @@ def test_firmware_push_reading_is_calibrated_and_deduplicated():
     assert '"uploaded":true' in push.replace('\\', '')         # flag tells the phone not to save again
     app = (ROOT / 'app' / 'static' / 'js' / 'soilscan.js').read_text(encoding='utf-8')
     assert 'if (msg.uploaded)' in app                          # app shows but does not re-save
+
+
+def test_uploaded_push_refreshes_map_and_next_point():
+    src = (ROOT / 'app' / 'static' / 'js' / 'soilscan.js').read_text(encoding='utf-8')
+    # afterReadingSaved() is shared by the phone save and the Wi-Fi-uploaded push
+    assert src.count('afterReadingSaved()') >= 3
+    assert 'client_recorded_at' in src
+    backend = (ROOT / 'app' / 'routes' / 'api.py').read_text(encoding='utf-8')
+    assert 'parse_client_time' in backend

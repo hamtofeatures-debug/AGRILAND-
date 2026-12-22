@@ -382,6 +382,15 @@
     return Object.keys(v).some(function (k) { return k !== 'temperature_c' && v[k] != null; });
   }
 
+  // Shared after-save refresh: the map, the stepper and the next-point prompt must stay in sync
+  // whether the reading was saved by the phone or already uploaded by the probe over Wi-Fi.
+  function afterReadingSaved() {
+    stopSoilPoll();
+    if (window.AgrilandMap) { window.AgrilandMap.loadSoilReadings(); window.AgrilandMap.loadSamplingPoints(); }
+    if (window.AgrilandUpdateStepper) window.AgrilandUpdateStepper();
+    refreshPoints().then(advanceToNextPoint);
+  }
+
   async function saveReading() {
     var plotId = window.AGRILAND_CURRENT_PLOT_ID;
     if (!plotId) { say('ss-live-status', 'Choose or map a parcel first.', 'error'); return false; }
@@ -420,11 +429,8 @@
       var tone = d.verified ? 'ok' : 'warn';
       say('ss-live-status', (d.verified ? 'Verified. ' : 'Not verified. ') + (d.notes || ''), tone);
       live = { values: {}, status: {}, cal: '' };
-      stopSoilPoll();
       emit();
-      if (window.AgrilandMap) { window.AgrilandMap.loadSoilReadings(); window.AgrilandMap.loadSamplingPoints(); }
-      if (window.AgrilandUpdateStepper) window.AgrilandUpdateStepper();
-      refreshPoints().then(advanceToNextPoint);
+      afterReadingSaved();
       return d;
     } finally {
       btn.disabled = false;
@@ -460,8 +466,10 @@
     say('ss-live-status', 'Reading… (button press)');
     applyDeviceValues(SL.readingValues(msg));
     if (msg.uploaded) {
-      // The probe already uploaded this scan over Wi-Fi: show the values, but do not save a second copy.
+      // The probe already uploaded this scan over Wi-Fi: show the values, refresh the map and the
+      // next-point prompt, but do not save a second copy.
       say('ss-live-status', 'Reading received · already saved via Wi-Fi.', 'ok');
+      afterReadingSaved();
       vibrate(40);
       return;
     }
