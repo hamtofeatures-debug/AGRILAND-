@@ -68,6 +68,19 @@ async function main() {
   const values = await pendingRead;
   assert.deepStrictEqual(values, { ph: 6.4, cal: 'tok' });
 
+  // readStable reports progress after each of the n reads (1/3 -> 2/3 -> 3/3).
+  const t2 = fakeTransport();
+  const session2 = link.createSession(t2);
+  const progress = [];
+  const stablePromise = session2.readStable('PH', 3, 10, 1, (i, n) => progress.push([i, n]));
+  for (let k = 0; k < 3; k++) {
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    t2.receive('{"cmd":"PH","ok":true,"ph":6.4}');
+  }
+  const stable = await stablePromise;
+  assert.deepStrictEqual(progress, [[1, 3], [2, 3], [3, 3]]);
+  assert.ok(Math.abs(stable.ph - 6.4) < 1e-9);
+
   console.log('soilscan_link session tests passed');
 }
 

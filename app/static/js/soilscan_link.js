@@ -111,12 +111,14 @@
 
     // Reads `cmd` n times and averages each field. `maxSpread` = largest allowed (max - min) per field;
     // a reading that is still drifting is refused so unstable values never become calibration points.
-    function readStable(cmd, n, gapMs, maxSpread) {
+    // onProgress(done, total) is called after each individual read.
+    function readStable(cmd, n, gapMs, maxSpread, onProgress) {
       n = n || 3; gapMs = gapMs || 400;
       var runs = [], i = 0;
       function step() {
         return read(cmd).then(function (v) {
           runs.push(v);
+          if (onProgress) onProgress(i + 1, n);
           if (++i >= n) return;
           return new Promise(function (r) { setTimeout(r, gapMs); }).then(step);
         });

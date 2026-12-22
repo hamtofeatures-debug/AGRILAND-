@@ -27,3 +27,16 @@ def test_soilscan_js_auto_save_and_live_updates_are_wired():
     assert 's.onReading(onPushReading)' in src                 # button-press pushes are handled
     assert 'startSoilPoll' in src and 'stopSoilPoll' in src    # Wi-Fi live updates while armed
     assert 'Waiting for probe' in src
+
+
+def test_field_workflow_and_reliability_are_wired():
+    src = (ROOT / 'app' / 'static' / 'js' / 'soilscan.js').read_text(encoding='utf-8')
+    assert "navigator.wakeLock.request('screen')" in src       # keep the screen awake mid-scan
+    assert 'advanceToNextPoint' in src                         # auto-advance to the next unsampled point
+    assert 'haversine' in src and 'bearingText' in src         # distance + compass guidance
+    assert 'scheduleReconnect' in src                          # quiet auto-reconnect on BLE drop
+    assert 'queueRequest' in src                               # offline auto-retry via offline.js
+    assert 'client_recorded_at' in src                         # queued readings keep their timestamp
+    assert 'brave://flags#brave-web-bluetooth-api' in src      # smarter browser hint
+    link = (ROOT / 'app' / 'static' / 'js' / 'soilscan_link.js').read_text(encoding='utf-8')
+    assert 'onProgress' in link                                # stability progress 1/3 -> 3/3
