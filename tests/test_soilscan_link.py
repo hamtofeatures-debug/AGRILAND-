@@ -103,3 +103,27 @@ def test_calibration_alerts_for_the_farmers_own_devices(app, alice, admin):
     calibrate(admin, did, valid_days=2)
     alerts = alice.get('/api/alerts').get_json()['alerts']
     assert any('expires in' in a['text'] for a in alerts)
+
+
+# ------------------------------------------------------------------ offline client timestamps
+def test_client_recorded_at_sets_the_reading_time(rig):
+    from datetime import datetime
+    from app.models import SoilReading
+    r = relay(rig, rig['points'][0], client_recorded_at='2026-12-20T08:30:00Z')
+    assert r.status_code == 200
+    with rig['app'].app_context():
+        reading = SoilReading.query.order_by(SoilReading.id.desc()).first()
+        assert reading.recorded_at == datetime(2026, 12, 20, 8, 30)
+
+
+def test_invalid_or_future_client_timestamps_fall_back_to_server_time(rig):
+    from app.models import SoilReading
+    from app.utils import utcnow
+    before = utcnow()
+    for bad in ('not-a-date', '2999-01-01T00:00:00Z', ''):
+        r = relay(rig, rig['points'][0], client_recorded_at=bad)
+        assert r.status_code == 200
+        with rig['app'].app_context():
+            reading = SoilReading.query.order_by(SoilReading.id.desc()).first()
+            assert reading.recorded_at >= before
+            assert reading.recorded_at.year < 2999
