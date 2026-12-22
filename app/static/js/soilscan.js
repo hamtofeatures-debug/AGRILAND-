@@ -33,6 +33,7 @@
   var gpsFix = null;
   var gpsError = '';
   var lastKind = null;
+  var currentView = 'home';
   var devices = [];
   var serverUrl = '';
   var requireCal = true;
@@ -166,8 +167,10 @@
       }
       st.status = 'connected';
       live = { values: {}, status: {}, cal: '' };
+      reconnectAttempts = 0;
       startGps();
       say('ss-live-status', 'Waiting for probe…');
+      if (currentView === 'soil') requestWakeLock();
       emit();
     } catch (err) {
       if (s && s !== session) { try { await s.close(); } catch (e) {} }
@@ -186,6 +189,9 @@
     st.registered = false;
     st.calibration = { ok: false, reason: '' };
     if (gps) gps.stop();
+    releaseWakeLock();
+    if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
+    reconnectAttempts = 0;
     if (s) { try { await s.close(); } catch (e) {} }
     if (!quiet) emit();
   }
@@ -195,7 +201,49 @@
     session = null;
     st.status = 'lost';
     st.error = 'The SoilScan disconnected. The values already read are kept.';
+    releaseWakeLock();
     emit();
+    scheduleReconnect();
+  }
+
+  // ---------------------------------------------------------------- screen wake lock
+  // Keep the phone awake while the Soil screen is open with a connected probe, so a mid-scan lock
+  // cannot drop the active Bluetooth/USB view. iOS does not support the API; the call is optional.
+  var wakeLock = null;
+  async function requestWakeLock() {
+    if (wakeLock || !('wakeLock' in navigator)) return;
+    try { wakeLock = await navigator.wakeLock.request('screen'); } catch (e) { wakeLock = null; }
+  }
+  function releaseWakeLock() {
+    if (!wakeLock) return;
+    try { wakeLock.release(); } catch (e) {}
+    wakeLock = null;
+  }
+  document.addEventListener('visibilitychange', function () {
+    // The system releases wake locks when the page is hidden; take one again when it becomes visible.
+    if (document.visibilityState === 'visible' && currentView === 'soil' && st.status === 'connected') requestWakeLock();
+  });
+
+  // ---------------------------------------------------------------- quiet auto-reconnect
+  // Bluetooth drops in tall crops or when the farmer steps away. Retry quietly with backoff a few
+  // times; a manual disconnect always cancels this.
+  var reconnectTimer = null, reconnectAttempts = 0;
+  function scheduleReconnect() {
+    if (!lastKind || reconnectTimer || reconnectAttempts >= 5) return;
+    reconnectAttempts++;
+    var wait = Math.min(1000 * Math.pow(2, reconnectAttempts - 1), 15000);
+    reconnectTimer = setTimeout(function () {
+      reconnectTimer = null;
+      if (session || st.status === 'connecting') return;
+      say('ss-live-status', 'Reconnecting to the SoilScan…');
+      connect(lastKind).then(function () { reconnectAttempts = 0; })
+        .catch(function () {
+          st.status = 'lost';
+          st.error = 'The SoilScan disconnected. Reconnect will be attempted again shortly.';
+          emit();
+          scheduleReconnect();
+        });
+    }, wait);
   }
 
   async function recheck() {
@@ -228,7 +276,10 @@
     busy[p.key] = true;
     renderSoil();
     try {
-      var out = await session.readStable(p.cmd, 3, 400, SPREAD);
+      var out = await session.readStable(p.cmd, 3, 400, SPREAD, function (i, n) {
+        say('ss-live-status', 'Reading ' + p.label + '… (' + i + ' of ' + n + ')');
+      });
+      vibrate(30);          // soft tick when the reading is steady
       Object.keys(p.fields).forEach(function (f) { if (out[f] != null) live.values[p.fields[f]] = out[f]; });
       if (out.temperature_c != null) live.values.temperature_c = out.temperature_c;
       if (out.cal) live.cal = out.cal;
@@ -236,6 +287,7 @@
       st.lastRead = new Date().toISOString();
     } catch (err) {
       live.status[p.key] = err && err.unstable ? 'unstable' : 'error';
+      vibrate([150, 100, 150]);
       throw err;
     } finally {
       busy[p.key] = false;
@@ -350,8 +402,19 @@
     var btn = el('btn-ss-save');
     btn.disabled = true;
     say('ss-live-status', 'Saving…');
+    var url = '/api/plots/' + plotId + '/soil';
     try {
-      var r = await api('/api/plots/' + plotId + '/soil', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      var r = await api(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      if (!r.ok && r.status === 0 && window.AgrilandOffline && window.AgrilandOffline.queueRequest) {
+        // No network: keep the reading (timestamp, GPS and calibration token included) and retry automatically.
+        body.client_recorded_at = new Date().toISOString();
+        if (await window.AgrilandOffline.queueRequest('POST', url, body)) {
+          say('ss-live-status', 'No network. Reading queued on this phone and will upload automatically when you are back online.', 'warn');
+          live = { values: {}, status: {}, cal: '' };
+          emit();
+          return { queued: true };
+        }
+      }
       if (!r.ok || !r.data.success) { say('ss-live-status', r.data.message || 'The reading was not saved.', 'error'); return false; }
       var d = r.data;
       var tone = d.verified ? 'ok' : 'warn';
@@ -361,6 +424,7 @@
       emit();
       if (window.AgrilandMap) { window.AgrilandMap.loadSoilReadings(); window.AgrilandMap.loadSamplingPoints(); }
       if (window.AgrilandUpdateStepper) window.AgrilandUpdateStepper();
+      refreshPoints().then(advanceToNextPoint);
       return d;
     } finally {
       btn.disabled = false;
@@ -469,6 +533,28 @@
     if (!id) { points = []; return; }
     var r = await api('/api/plots/' + id + '/sampling-points');
     points = r.ok && r.data.points ? r.data.points : [];
+  }
+
+  // After a save, move the farmer to the next point that has no readings yet and show the way there.
+  function advanceToNextPoint() {
+    if (!points.length) return;
+    var current = selectedPoint();
+    var idx = current ? points.indexOf(current) : -1;
+    var ordered = points.slice(idx + 1).concat(points.slice(0, idx + 1));
+    var next = ordered.filter(function (p) { return !p.readings; })[0];
+    if (!next || (current && next.id === current.id)) return;
+    var sel = el('soil-point');
+    if (sel) sel.value = String(next.id);
+    renderGps(); renderSoil();
+    var help = el('ss-live-help');
+    if (!help) return;
+    if (gpsFix && SL) {
+      var d = Math.round(SL.haversine(gpsFix.lat, gpsFix.lng, next.lat, next.lng));
+      var dir = SL.bearingText(gpsFix.lat, gpsFix.lng, next.lat, next.lng);
+      help.textContent = 'Next: ' + next.point_code + ' · ' + d + ' m ' + dir + '. Walk there, then Read all.';
+    } else {
+      help.textContent = 'Next: ' + next.point_code + '. Walk there, then Read all.';
+    }
   }
 
   // ---------------------------------------------------------------- Soil screen
@@ -740,6 +826,13 @@
     }
     item(sup.secure, sup.secure ? 'Secure page (HTTPS): yes' : 'Secure page (HTTPS): no. Bluetooth, USB and GPS need HTTPS or localhost.');
     item(sup.bluetooth, 'Bluetooth in this browser: ' + (sup.bluetooth ? 'available' : 'not available (needs Chrome or Edge, not iPhone Safari)'));
+    if (!sup.bluetooth) {
+      try {
+        if (navigator.brave && navigator.brave.isBrave && await navigator.brave.isBrave()) {
+          item(false, 'Brave browser detected: Web Bluetooth is off by default. Open brave://flags#brave-web-bluetooth-api, enable it, and reload.');
+        }
+      } catch (e) {}
+    }
     item(sup.usb, 'USB in this browser: ' + (sup.usb ? 'available' : 'not available (needs Chrome or Edge on a computer)'));
     var gpsState = 'unknown';
     try { if (navigator.permissions) gpsState = (await navigator.permissions.query({ name: 'geolocation' })).state; } catch (e) {}
@@ -810,9 +903,10 @@
     var orig = window.AgrilandShowView;
     window.AgrilandShowView = function (name) {
       if (typeof orig === 'function') orig(name);
+      currentView = name;
       if (name === 'setsoilscan') { loadDevices(); renderSettings(); renderTrouble(); }
-      if (name === 'soil') { applyMethodOrder(); refreshPoints().then(function () { renderSoil(); startSoilPoll(); }); if (st.status === 'connected') startGps(); }
-      else stopSoilPoll();
+      if (name === 'soil') { applyMethodOrder(); refreshPoints().then(function () { renderSoil(); startSoilPoll(); }); if (st.status === 'connected') { startGps(); requestWakeLock(); } }
+      else { stopSoilPoll(); releaseWakeLock(); }
     };
     window.addEventListener('beforeunload', function () { if (gps) gps.stop(); });
 
