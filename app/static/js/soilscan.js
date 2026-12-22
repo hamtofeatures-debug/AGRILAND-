@@ -149,6 +149,7 @@
     try {
       var transport = kind === 'usb' ? await SL.openUsb() : await SL.openBluetooth();
       s = SL.createSession(transport);
+      s.onReading(onPushReading);
       s.onClose(function () { dropped(s); });
       var hello = await s.hello(kind === 'usb' ? 8 : 2, 1000);
       session = s;
@@ -166,6 +167,7 @@
       st.status = 'connected';
       live = { values: {}, status: {}, cal: '' };
       startGps();
+      say('ss-live-status', 'Waiting for probe…');
       emit();
     } catch (err) {
       if (s && s !== session) { try { await s.close(); } catch (e) {} }
@@ -259,13 +261,11 @@
       try { await readParam(PARAMS[i]); }
       catch (err) { failures.push(PARAMS[i].label + ': ' + (SL ? SL.describeError(err) : err.message)); }
     }
-    if (failures.length) {
-      say('ss-live-status', 'Not everything was read. ' + failures.join(' | '), 'error');
-      return false;
-    }
-    say('ss-live-status', 'All four read.', 'ok');
-    if (pget(PREF.auto, 'off') === 'on') await saveReading();
-    return true;
+    if (failures.length) say('ss-live-status', 'Not everything was read. ' + failures.join(' | '), 'error');
+    else say('ss-live-status', 'All four read.', 'ok');
+    // Auto-save is on by default: whatever was read is uploaded, even a partial scan.
+    if (pget(PREF.auto, 'on') === 'on' && hasLiveValues()) await saveReading();
+    return failures.length === 0;
   }
 
   async function testConnection() {
@@ -325,12 +325,17 @@
   }
 
   // ---------------------------------------------------------------- saving a reading
+  function hasLiveValues() {
+    var v = live.values;
+    return Object.keys(v).some(function (k) { return k !== 'temperature_c' && v[k] != null; });
+  }
+
   async function saveReading() {
     var plotId = window.AGRILAND_CURRENT_PLOT_ID;
-    if (!plotId) return say('ss-live-status', 'Choose or map a parcel first.', 'error');
-    if (!session && st.status !== 'connected') return say('ss-live-status', 'Connect the SoilScan first.', 'error');
+    if (!plotId) { say('ss-live-status', 'Choose or map a parcel first.', 'error'); return false; }
+    if (!session && st.status !== 'connected') { say('ss-live-status', 'Connect the SoilScan first.', 'error'); return false; }
+    if (!hasLiveValues()) { say('ss-live-status', 'Read at least one value first.', 'error'); return false; }
     var v = live.values;
-    if (!Object.keys(v).some(function (k) { return k !== 'temperature_c' && v[k] != null; })) return say('ss-live-status', 'Read at least one value first.', 'error');
     var pt = selectedPoint();
     var fix = gps ? await gps.getFix(15000) : null;
     var rd = function (x, dp) { return x == null ? null : Math.round(x * Math.pow(10, dp)) / Math.pow(10, dp); };
@@ -347,17 +352,116 @@
     say('ss-live-status', 'Saving…');
     try {
       var r = await api('/api/plots/' + plotId + '/soil', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-      if (!r.ok || !r.data.success) return say('ss-live-status', r.data.message || 'The reading was not saved.', 'error');
+      if (!r.ok || !r.data.success) { say('ss-live-status', r.data.message || 'The reading was not saved.', 'error'); return false; }
       var d = r.data;
       var tone = d.verified ? 'ok' : 'warn';
       say('ss-live-status', (d.verified ? 'Verified. ' : 'Not verified. ') + (d.notes || ''), tone);
       live = { values: {}, status: {}, cal: '' };
+      stopSoilPoll();
       emit();
       if (window.AgrilandMap) { window.AgrilandMap.loadSoilReadings(); window.AgrilandMap.loadSamplingPoints(); }
       if (window.AgrilandUpdateStepper) window.AgrilandUpdateStepper();
+      return d;
     } finally {
       btn.disabled = false;
     }
+  }
+
+  // ---------------------------------------------------------------- screenless push readings
+  // A button-press scan on the probe pushes {"cmd":"READING",...} over BLE/USB without any command
+  // from the phone. The link layer delivers it to onReading; here it fills the live grid and saves.
+  var DEVICE_TO_LIVE = { ph: 'ph', ec_ds_m: 'ec_ds_m', moisture_pct: 'moisture', nitrate_n_ppm: 'nitrogen',
+    phosphorus_ppm: 'phosphorus', potassium_ppm: 'potassium', temperature_c: 'temperature_c' };
+
+  function applyDeviceValues(vals) {
+    Object.keys(DEVICE_TO_LIVE).forEach(function (f) {
+      if (vals[f] != null) live.values[DEVICE_TO_LIVE[f]] = vals[f];
+    });
+    if (vals.cal) live.cal = vals.cal;
+    live.status = { ph: 'ok', ec: 'ok', npk: 'ok', moisture: 'ok' };
+    st.lastRead = new Date().toISOString();
+    emit();
+  }
+
+  function vibrate(pattern) {
+    if (navigator.vibrate) { try { navigator.vibrate(pattern); } catch (e) {} }
+  }
+
+  async function onPushReading(msg) {
+    if (!msg.ok) {
+      say('ss-live-status', msg.error || 'The SoilScan reported a failed reading.', 'error');
+      vibrate([200, 100, 200]);
+      return;
+    }
+    say('ss-live-status', 'Reading… (button press)');
+    applyDeviceValues(SL.readingValues(msg));
+    try {
+      var result = await saveReading();       // shows Saving… then Verified / Not verified
+      vibrate(result ? 40 : [200, 100, 200]);
+    } catch (e) {
+      say('ss-live-status', 'The reading could not be saved.', 'error');
+      vibrate([200, 100, 200]);
+    }
+  }
+
+  // ---------------------------------------------------------------- Wi-Fi readings while armed
+  // With Wi-Fi mode the probe uploads by itself after a button press. While a sampling point is
+  // armed, the Soil screen watches for the new reading and shows it here as soon as it arrives.
+  var soilPoll = { timer: null, plotId: null, pointId: null, lastId: 0, deadline: 0 };
+
+  function stopSoilPoll() {
+    if (soilPoll.timer) { clearInterval(soilPoll.timer); soilPoll.timer = null; }
+  }
+
+  function applyServerReading(r) {
+    live.values = {};
+    ['ph', 'ec_ds_m', 'moisture', 'nitrogen', 'phosphorus', 'potassium', 'temperature_c'].forEach(function (k) {
+      if (r[k] != null) live.values[k] = r[k];
+    });
+    live.status = { ph: 'ok', ec: 'ok', npk: 'ok', moisture: 'ok' };
+    st.lastRead = r.recorded_at || new Date().toISOString();
+    renderSoil();
+  }
+
+  async function pollSoilReading() {
+    if (!soilPoll.timer) return;
+    if (Date.now() > soilPoll.deadline) {
+      stopSoilPoll();
+      say('ss-live-status', 'Waiting for the probe timed out. Arm the point again.', 'warn');
+      return;
+    }
+    try {
+      var r = await api('/api/plots/' + soilPoll.plotId + '/soil');
+      if (!r.ok) return;
+      var fresh = (r.data.readings || []).filter(function (x) {
+        return x.point_id === soilPoll.pointId && x.id > soilPoll.lastId;
+      })[0];
+      if (!fresh) return;
+      stopSoilPoll();
+      applyServerReading(fresh);
+      var verified = fresh.quality_status === 'Validated';
+      say('ss-live-status', 'Reading received · ' + fresh.quality_status + '. ' + (fresh.verification_notes || ''),
+        verified ? 'ok' : 'warn');
+      vibrate(verified ? 40 : [150, 100, 150]);
+    } catch (e) { /* keep polling */ }
+  }
+
+  async function startSoilPoll() {
+    stopSoilPoll();
+    var plotId = window.AGRILAND_CURRENT_PLOT_ID;
+    var pt = selectedPoint();
+    if (!plotId || !pt) return;
+    var r = await api('/api/devices');
+    var armed = r.ok && (r.data.devices || []).some(function (d) { return d.armed_point === pt.point_code; });
+    if (!armed) return;
+    var soil = await api('/api/plots/' + plotId + '/soil');
+    var rows = soil.ok && soil.data.readings ? soil.data.readings : [];
+    soilPoll.plotId = plotId;
+    soilPoll.pointId = pt.id;
+    soilPoll.lastId = rows.reduce(function (m, x) { return x.point_id === pt.id ? Math.max(m, x.id) : m; }, 0);
+    soilPoll.deadline = Date.now() + 15 * 60000;      // an armed point expires after 15 minutes
+    say('ss-live-status', 'Waiting for probe…');
+    soilPoll.timer = setInterval(pollSoilReading, 4000);
   }
 
   async function refreshPoints() {
@@ -426,7 +530,7 @@
     });
     el('btn-ss-readall').disabled = !(on && st.calibration.ok) || Object.keys(busy).some(function (k) { return busy[k]; });
     var auto = el('ss-autosave');
-    if (auto) auto.checked = pget(PREF.auto, 'off') === 'on';
+    if (auto) auto.checked = pget(PREF.auto, 'on') === 'on';
     var pt = selectedPoint();
     el('ss-live-help').textContent = 'Put the probe in the soil, tap a row to read it, then save. Each reading is stored against ' +
       (pt ? pt.point_code : 'the sampling point you choose below') + '.';
@@ -679,7 +783,7 @@
     FIRMWARE_TEMPLATE = el('ss-firmware').textContent;
     el('ss-pref-method').value = pget(PREF.method, 'wifi');
     el('ss-pref-mode').value = pget(PREF.mode, 'Direct Probe');
-    el('ss-pref-autosave').checked = pget(PREF.auto, 'off') === 'on';
+    el('ss-pref-autosave').checked = pget(PREF.auto, 'on') === 'on';
 
     el('btn-ss-bt').addEventListener('click', function () { connectClick('bluetooth'); });
     el('btn-ss-usb').addEventListener('click', function () { connectClick('usb'); });
@@ -701,13 +805,14 @@
     el('btn-ss-readall').addEventListener('click', readAll);
     el('btn-ss-save').addEventListener('click', saveReading);
     el('btn-ss-reconnect').addEventListener('click', function () { if (lastKind) connectClick(lastKind).then(function () { renderSoil(); }); });
-    if (el('soil-point')) el('soil-point').addEventListener('change', function () { renderGps(); renderSoil(); });
+    if (el('soil-point')) el('soil-point').addEventListener('change', function () { renderGps(); renderSoil(); startSoilPoll(); });
 
     var orig = window.AgrilandShowView;
     window.AgrilandShowView = function (name) {
       if (typeof orig === 'function') orig(name);
       if (name === 'setsoilscan') { loadDevices(); renderSettings(); renderTrouble(); }
-      if (name === 'soil') { applyMethodOrder(); refreshPoints().then(function () { renderSoil(); }); if (st.status === 'connected') startGps(); }
+      if (name === 'soil') { applyMethodOrder(); refreshPoints().then(function () { renderSoil(); startSoilPoll(); }); if (st.status === 'connected') startGps(); }
+      else stopSoilPoll();
     };
     window.addEventListener('beforeunload', function () { if (gps) gps.stop(); });
 

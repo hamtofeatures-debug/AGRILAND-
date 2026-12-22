@@ -10,6 +10,9 @@
  *   NPK       -> {"cmd":"NPK","ok":true,"nitrate_n_ppm":14,"phosphorus_ppm":9,"potassium_ppm":120}
  *   on failure-> {"cmd":"NPK","ok":false,"error":"NPK module not fitted"}
  * Reply keys are the same names as the reading form fields.
+ * The device may also push a reading without any command from the phone (a scan finished after a
+ * button press on the probe): {"cmd":"READING","ok":true,"ph":6.42,...,"cal":".."} — these are
+ * delivered to the session's onReading listeners instead of being dropped.
  *
  * Web Bluetooth / Web Serial / Geolocation only work on HTTPS (or http://localhost) in Chrome or Edge.
  */
@@ -25,8 +28,17 @@
 
   // ---------------------------------------------------------------- session over any transport
   // transport = { kind, name, write(str)->Promise, close()->Promise, onData(cb), onClose(cb) }
+  function readingValues(msg) {
+    var values = {};
+    READING_FIELDS.forEach(function (f) {
+      if (msg[f] !== undefined && msg[f] !== null && isFinite(msg[f])) values[f] = Number(msg[f]);
+    });
+    if (typeof msg.cal === 'string') values.cal = msg.cal;     // id of the calibration the device used
+    return values;
+  }
+
   function createSession(transport) {
-    var buf = '', waiters = [], queue = Promise.resolve(), closed = false, closeCbs = [];
+    var buf = '', waiters = [], queue = Promise.resolve(), closed = false, closeCbs = [], readingCbs = [];
 
     transport.onData(function (chunk) {
       buf += chunk;
@@ -54,6 +66,11 @@
           w.resolve(msg);
           return;
         }
+      }
+      // An unsolicited push from the hardware (for example a scan finished after a button press):
+      // no command is waiting for it, so hand it to the listeners instead of dropping it.
+      if (msg.cmd.toUpperCase() === 'READING') {
+        readingCbs.forEach(function (cb) { cb(msg); });
       }
     }
 
@@ -88,12 +105,7 @@
     function read(cmd) {
       return ask(cmd).then(function (msg) {
         if (!msg.ok) throw new Error(msg.error || (cmd + ' failed'));
-        var values = {};
-        READING_FIELDS.forEach(function (f) {
-          if (msg[f] !== undefined && msg[f] !== null && isFinite(msg[f])) values[f] = Number(msg[f]);
-        });
-        if (typeof msg.cal === 'string') values.cal = msg.cal;     // id of the calibration the device used
-        return values;
+        return readingValues(msg);
       });
     }
 
@@ -147,6 +159,7 @@
       kind: transport.kind,
       name: transport.name,
       ask: ask, read: read, readStable: readStable, hello: hello,
+      onReading: function (cb) { readingCbs.push(cb); },
       onClose: function (cb) { closeCbs.push(cb); },
       close: function () { return transport.close(); },
       isOpen: function () { return !closed; }
@@ -285,7 +298,7 @@
   }
 
   var api = {
-    NUS: NUS, READING_FIELDS: READING_FIELDS,
+    NUS: NUS, READING_FIELDS: READING_FIELDS, readingValues: readingValues,
     createSession: createSession, openBluetooth: openBluetooth, openUsb: openUsb,
     support: support, describeError: describeError,
     createGps: createGps, haversine: haversine, bearingText: bearingText
