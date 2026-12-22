@@ -459,6 +459,12 @@
     }
     say('ss-live-status', 'Reading… (button press)');
     applyDeviceValues(SL.readingValues(msg));
+    if (msg.uploaded) {
+      // The probe already uploaded this scan over Wi-Fi: show the values, but do not save a second copy.
+      say('ss-live-status', 'Reading received · already saved via Wi-Fi.', 'ok');
+      vibrate(40);
+      return;
+    }
     try {
       var result = await saveReading();       // shows Saving… then Verified / Not verified
       vibrate(result ? 40 : [200, 100, 200]);
