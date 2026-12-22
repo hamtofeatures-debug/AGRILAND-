@@ -40,3 +40,16 @@ def test_field_workflow_and_reliability_are_wired():
     assert 'brave://flags#brave-web-bluetooth-api' in src      # smarter browser hint
     link = (ROOT / 'app' / 'static' / 'js' / 'soilscan_link.js').read_text(encoding='utf-8')
     assert 'onProgress' in link                                # stability progress 1/3 -> 3/3
+
+
+def test_firmware_push_reading_is_calibrated_and_deduplicated():
+    src = (ROOT / 'firmware' / 'soilscan_esp32' / 'soilscan_esp32.ino').read_text(encoding='utf-8')
+    push = src[src.index('void pushReading'):src.index('void pollButton')]
+    # NPK values must go through the same calibration as the NPK command handler
+    assert 'applyCal(calN, n)' in push and 'applyCal(calP, p)' in push and 'applyCal(calK, k)' in push
+    poll = src[src.index('void pollButton'):]
+    assert 'uploaded = sendReading' in poll                    # Wi-Fi result is known before pushing
+    assert 'pushReading(ph, ec, moisture, uploaded)' in poll
+    assert '"uploaded":true' in push.replace('\\', '')         # flag tells the phone not to save again
+    app = (ROOT / 'app' / 'static' / 'js' / 'soilscan.js').read_text(encoding='utf-8')
+    assert 'if (msg.uploaded)' in app                          # app shows but does not re-save

@@ -18,6 +18,8 @@
  * Button press   -> pushes {"cmd":"READING","ok":true,"ph":..,"ec_ds_m":..,"moisture_pct":..,
  *                   "nitrate_n_ppm":..,"phosphorus_ppm":..,"potassium_ppm":..,"cal":".."} over USB
  *                   serial and BLE, and (when Wi-Fi is configured) also posts to the server.
+ *                   When the Wi-Fi upload succeeded, "uploaded":true is included so the phone
+ *                   shows the values without saving the same scan a second time.
  *
  * Calibration (done by an admin in the app, Admin -> SoilScan Calibration):
  *   RAW PH|EC|MOISTURE|NPK        -> uncorrected reading, used to measure the standards
@@ -378,15 +380,19 @@ bool sendReading(float ph, float ec, float moisture) {
 // ---------------------------------------------------------------- button-press scan (screenless)
 // After a button press the probe pushes one JSON line over USB serial and BLE, so a connected phone
 // shows the values and saves the reading even when the board has no display of its own.
-void pushReading(float ph, float ec, float moisture) {
+// When the same scan was already uploaded over Wi-Fi, "uploaded":true is included so the phone
+// shows the values without saving a duplicate record.
+void pushReading(float ph, float ec, float moisture, bool alreadyUploaded) {
   String fields = "\"ph\":" + String(ph, 2) + ",\"ec_ds_m\":" + String(ec, 3) +
                   ",\"moisture_pct\":" + String(moisture, 2);
   float n, p, k;
   if (readNpkRaw(n, p, k)) {
-    fields += ",\"nitrate_n_ppm\":" + String(n, 1) + ",\"phosphorus_ppm\":" + String(p, 1) +
-              ",\"potassium_ppm\":" + String(k, 1);
+    // Same calibration as the NPK command handler: raw Modbus values -> corrected ppm.
+    fields += ",\"nitrate_n_ppm\":" + String(applyCal(calN, n), 1) + ",\"phosphorus_ppm\":" + String(applyCal(calP, p), 1) +
+              ",\"potassium_ppm\":" + String(applyCal(calK, k), 1);
   }
   fields += "," + calField();
+  if (alreadyUploaded) fields += ",\"uploaded\":true";
   String line = reply("READING", fields);
   Serial.println(line);          // USB serial to the phone
   sendBle(line);                 // Bluetooth LE to the phone
@@ -397,11 +403,11 @@ void pollButton() {
   delay(50);
   if (digitalRead(PIN_BUTTON) != LOW) return;
   float ph = readPh(), ec = readEc(), moisture = readMoisture();
+  bool uploaded = false;
 #if ENABLE_WIFI_SYNC
-  bool ok = sendReading(ph, ec, moisture);       // direct upload to the server
-  (void)ok;
+  uploaded = sendReading(ph, ec, moisture);      // direct upload to the server
 #endif
-  pushReading(ph, ec, moisture);                 // live push to a connected phone
+  pushReading(ph, ec, moisture, uploaded);       // live push to a connected phone
   while (digitalRead(PIN_BUTTON) == LOW) delay(10);
 }
 
